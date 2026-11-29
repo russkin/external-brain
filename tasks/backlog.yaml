@@ -1,0 +1,307 @@
+version: 1
+source: "specs/requirements.md FR-106..FR-115"
+note: >-
+  Только текст ТЗ; код, docs, версия и push не трогаются до отдельной команды.
+  Ответы хозяина 29.11.2026: механики гейта нет (NG-18 — договорённость),
+  обязательны lastName+firstName (красная рамка), тап по строке ничего не
+  делает (правка свайпом вправо), giftDays=7 при включённом giftOn.
+tasks:
+  - id: T-ANNIV-01
+    role: Developer
+    depends_on: []
+    goal: >-
+      Хранение и синк-контракт: memorials в состоянии, normMemorial/createMemorial
+      (нормализация нужна merge — живёт здесь, не в 02), mergeMemorials, tombstones,
+      бэкапы/пин/история/целостность, восстановление копий; механики гейта нет (NG-18).
+    inputs:
+      - "FR-107"
+      - "D1–D5"
+      - "sync.js"
+      - "store.js"
+      - "src/history.js:128–198 (слепки и apply)"
+      - "src/integrity.js:41–97 (tasksNow/begin/end/endSync)"
+      - "src/logic.js (normMemorial/createMemorial/mergeMemorials/tasksEqual/isTasksEmpty/restoreWithTombstones)"
+      - "app.js:2152 и :2187 (восстановление копий)"
+    outputs:
+      - "sync.js"
+      - "store.js"
+      - "src/history.js"
+      - "src/integrity.js"
+      - "src/logic.js (нормализация/merge памятных дат)"
+      - "app.js (восстановление копий — оба массива)"
+      - "tests/sync.test.js"
+      - "tests/sync-devices.test.js"
+      - "tests/logic.test.js"
+    acceptance:
+      - "Дано remote с более свежим ts → Когда mergeMemorials → Тогда свежая запись побеждает, при равных — локальная."
+      - "Дано два устройства правят memorials → Тогда слияние как у задач (sync-devices.test.js, отдельные тесты memorials)."
+      - "Дано в remote нет ключа memorials → Тогда локальные записи не удаляются, а при следующем PUT ключ возвращается в файл."
+      - "Дано локальная правка только memorials (tasks не менялись) → Тогда статус не «in-sync» и летит PUT: attempt/tasksEqual считают по обоим массивам (sync.js:171–172); mergeDecision из пути синка не вызывается."
+      - "Дано пустые tasks и непустые memorials → Тогда 404-ветка (sync.js:158) и isTasksEmpty не объявляют пустое состояние и не затирают данные; обе точки PUT (sync.js:161 и :185) пишут оба массива."
+      - "Дано удалённая запись → Тогда tombstone с свежим ts воскрешения не даёт."
+      - "Дано pinWrite → Тогда копия содержит и tasks, и memorials."
+      - "Дано восстановление копии (app.js:2152/:2187) → Тогда применяются оба массива, пропавшие записи уходят в tombstone."
+      - "Дано ↩ после правки памятной даты → Тогда восстанавливается именно она (слепок {tasks, memorials}); старый слепок-массив читается как раньше — history.js:196–198 принимает и объект, и массив (без этого ↩ увёл бы все задачи в tombstone)."
+      - "Дано тревога целостности на memorial-записи → Тогда метка «памятная дата…», а не «план…»; свои op memorial-* и статусы memorial/memorial-fired (memorial-done убран — источника нет)."
+      - "Механики гейта в коде нет (NG-18): ни строки в настройках, ни окон, ни авто-проверок — инструкция «сначала обновите все устройства» живёт в docs (задача 08)."
+    commands:
+      - "node --test tests/sync.test.js tests/sync-devices.test.js tests/logic.test.js"
+    definition_of_done: >-
+      Контракт описан; риск старого PUT, правка только-memorials и чтение
+      старых слепков закрыты тестами; механики гейта в коде нет.
+    escalation: "При расхождении с FR-107 — стоп, вопрос хозяину."
+
+  - id: T-ANNIV-02
+    role: Developer
+    depends_on:
+      - T-ANNIV-01
+    goal: >-
+      Чистая логика: clarifyMemorial, nextMemorialDate, memAge, memYearsSince,
+      memElapsed, memDaysLeft, memMonthGen, memRowText, memChildTitle,
+      giftChildTitle, memStats, экспорт.
+    inputs:
+      - "FR-108"
+      - "FR-110"
+      - "FR-111"
+      - "FR-113"
+    outputs:
+      - "src/logic.js"
+      - "tests/logic.test.js"
+    acceptance:
+      - "Дано рождение 1959 и 25.12 ещё не наступило в 2026 → Тогда «исполняется 67 лет с 1959 года»."
+      - "Дано 25.12 уже прошло в 2026 → Тогда 68."
+      - "Дано смерть 2016 и дата ещё не прошла → Тогда «10 лет назад с 2016 года»; прошла → 11."
+      - "Дано birthDate и birthDay → Тогда используется birthDate; то же для смерти."
+      - "Дано только deathDay → Тогда верхний шильдик и сегмент лет не печатаются."
+      - "Дано 29.02 → Тогда 28.02 в невисокосный и 29.02 в високосный."
+      - "Дано giftOn и death-поля → Тогда подарок не создаётся."
+      - "Дано запись с рождением и смертью → Тогда memStats считает её в «дней рождений (в т.ч. умерли)»."
+      - "Дано патч через clarifyMemorial → Тогда дата/giftOn/giftDays пишутся, а lastFired при перевооружении не сбрасывается (обновляется только при новом срабатывании); в clarifyTask памятные даты не пишутся (NG-15)."
+    commands:
+      - "node --test tests/logic.test.js"
+    definition_of_done: "Все функции чистые, экспортированы, покрыты тестами."
+    escalation: "При несовпадении текста дочки с шаблоном — стоп."
+
+  - id: T-ANNIV-03a
+    role: Developer
+    depends_on:
+      - T-ANNIV-01
+    goal: >-
+      Каркас страницы: удаление 🗑 из шапки, кнопка 🗓, #memorialPage с панелью,
+      плашкой даты, скроллером и футер-контейнером, pushState/popstate (#memorial),
+      wiring кнопок ↩↪ страницы (memorialUndoBtn/memorialRedoBtn).
+    inputs:
+      - "FR-106"
+      - "D8"
+      - "src/history.js:261–277 (updateHistoryButtons/init)"
+      - "tests/ios.test.js:319 (регресс удалённой 🗑)"
+    outputs:
+      - "index.html"
+      - "app.js"
+      - "src/history.js (проводка кнопок ↩↪)"
+      - "tests/ios.test.js"
+    acceptance:
+      - "Дано тап по 🗓 → Тогда #memorialPage.open; 🗑 в шапке отсутствует (регресс ios.test.js:319 переписан); #clearDone в ⚙ жив; 📅 остаётся."
+      - "Дано открытая страница → Тогда плашка даты неподвижна под панелью, футер-контейнер вне скроллера."
+      - "Дано системная «Назад» при открытой странице → Тогда popstate закрывает её (якорь #memorial, как у #plan)."
+      - "Дано отмена/возврат на странице → Тогда состояние #memorialUndoBtn/#memorialRedoBtn то же, что у списка и плана (общая история)."
+      - "Safari 15, подписки через on(), без prompt/confirm."
+    commands:
+      - "node --test tests/ios.test.js"
+      - 'for f in app.js store.js sync.js sw.js src/*.js; do node --check "$f" || exit 1; done'
+    definition_of_done: "Каркас страницы по FR-106; регресс удалённой 🗑 зелёный."
+    escalation: "При расхождении структуры со FR-106 — стоп."
+
+  - id: T-ANNIV-03b
+    role: Developer
+    depends_on:
+      - T-ANNIV-03a
+      - T-ANNIV-02
+    goal: >-
+      Модалка и строка: 11 контроллов, обязательные lastName+firstName,
+      giftDays=7, маски, автозамер, openMemorialEdit; строка с шильдиками,
+      padding-right и readonly.
+    inputs:
+      - "FR-108"
+      - "FR-109"
+      - "D7"
+      - "D6"
+    outputs:
+      - "app.js"
+      - "src/render.js"
+      - "tests/ios.test.js"
+    acceptance:
+      - "Дано кнопка «＋ Памятная дата» → Тогда модалка с 11 контроллами (9 полей + giftOn + giftDays); инлайн-полей на странице нет."
+      - "Дано сохранение без lastName или firstName → Тогда красная рамка на первом не хватающем поле, сохранение не проходит (ответ хозяина 2А)."
+      - "Дано giftOn с пустым giftDays → Тогда подставляется 7 (ответ хозяина 4А)."
+      - "Дано маски → Тогда ДД.ММ.ГГГГ и ММ.ДД; невалидная полная дата (31.02, 29.02 невисокосного) — красная рамка, не подмена на ММ.ДД."
+      - "Дано шильдики → Тогда padding-right у поля, readonly, autosize строковым путём, scrollTop = 0."
+      - "Дано строка → Тогда формат «Фамилия Имя Отчество · родился/умер · … · N лет M мес. K дн.»; многоточие не рисуем; wireLineDrag не повешен."
+      - "Дано создание или правка → Тогда один mutate('memorial-create'|'memorial-edit'), один шаг истории."
+    commands:
+      - "node --test tests/ios.test.js"
+      - 'for f in app.js store.js sync.js sw.js src/*.js; do node --check "$f" || exit 1; done'
+    definition_of_done: "Модалка и строка по FR-108/FR-109; регрессы зелёные."
+    escalation: "При расхождении в формате строки — стоп."
+
+  - id: T-ANNIV-04
+    role: Developer
+    depends_on:
+      - T-ANNIV-03b
+    goal: >-
+      Жесты: свайп влево — удаление (askDeleteMemorial в app.js), свайп вправо —
+      модалка (openMemorialEdit), сквозной клик гасится, drag отсутствует,
+      тап по строке ничего не делает.
+    inputs:
+      - "FR-112"
+      - "src/gestures.js:135–241"
+      - "app.js (askDeleteMemorial, по образцу askDeleteTask:1241)"
+    outputs:
+      - "src/gestures.js"
+      - "app.js (askDeleteMemorial)"
+      - "tests/ios.test.js"
+    acceptance:
+      - "Дано свайп влево → Тогда tombstone + история + 400 мс блок клика."
+      - "Дано свайп вправо → Тогда модалка с теми же полями, повторного открытия нет; сохранение с изменённой датой сбрасывает planGateKey (v205-паттерн, FR-111)."
+      - "Дано тап по строке (мимо зон свайпа) → Тогда ничего не происходит: правка только свайпом вправо (ответ хозяина 3Б)."
+      - "Дано попытка перетащить → Тогда ничего не происходит: grip и wireLineDrag отсутствуют."
+      - "Ветка жеста помечена data-src=\"memorial\"; свайпы работают на строке, не на grip."
+    commands:
+      - "node --test tests/ios.test.js"
+    definition_of_done: "Свайпы работают, drag не повешен, сквозной клик не открывает чужую модалку."
+    escalation: "При любом «отскоке» строки — стоп, анализ без правок."
+
+  - id: T-ANNIV-05
+    role: Developer
+    depends_on:
+      - T-ANNIV-02
+      - T-ANNIV-03b
+      - T-ANNIV-04
+    goal: "Срабатывание: dueAll, fireChildTitle в обоих call-site, общая модалка, подарок, target, ↩."
+    inputs:
+      - "FR-111"
+      - "app.js:1529"
+      - "app.js:1580"
+      - "tests/ios.test.js:2189"
+      - "tests/ios.test.js:2211"
+      - "tests/ios.test.js:2218 (регресс «Сработали планы:<br>» — обновить на «Сработали планы и памятные даты:»)"
+    outputs:
+      - "src/logic.js"
+      - "app.js"
+      - "tests/logic.test.js"
+      - "tests/ios.test.js"
+    acceptance:
+      - "Дано due-запись рождения → Тогда дочка «Поздравить с днём рождения …» под settings.planTargetId."
+      - "Дано due-запись смерти → Тогда дочка «Упомянуть …»."
+      - "Дано giftOn без death-полей → Тогда дочка «Выбрать подарок для …» за giftDays дней (пустой giftDays = 7)."
+      - "Дано death-поля → Тогда подарка нет."
+      - "Дано повтор → Тогда дата уходит на следующий год, lastFired обновляется, дубля нет; ↩ снимает дочку и отметку."
+      - "Заголовок окна — «Сработали планы и памятные даты:»; регресс ios.test.js:2218 обновлён."
+      - "Оба ассерта ios.test.js:2189/:2211 обновлены на fireChildTitle."
+    commands:
+      - "node --test tests/logic.test.js tests/ios.test.js"
+    definition_of_done: "Один проход, одна мутация, один шаг истории, общая модалка."
+    escalation: "Идею транзакции подтверждения создания не предлагать заново без команды."
+
+  - id: T-ANNIV-06
+    role: Developer
+    depends_on:
+      - T-ANNIV-02
+      - T-ANNIV-03a
+      - T-ANNIV-05
+    goal: >-
+      Диагностика, поиск и футер: строка ⓘ (FR-113/FR-53), searchMemorials,
+      счётчики футера (memStats-рендер). История и целостность — в T-ANNIV-01,
+      модалка и строка — в T-ANNIV-03b (двойного охвата нет).
+    inputs:
+      - "FR-109 (поиск)"
+      - "FR-113"
+      - "FR-53 (порядок строк ⓘ)"
+      - "FR-89 (третий контейнер #memorialLines)"
+    outputs:
+      - "src/diag.js"
+      - "src/search.js"
+      - "src/render.js"
+      - "tests/ios.test.js"
+      - "tests/logic.test.js"
+    acceptance:
+      - "Дано 12 записей → Тогда футер даёт точную строку п.23; при нулях — нули не опускаются."
+      - "Дано поиск → Тогда подсветка и переходы только по памятным датам, через searchMemorials; отмена чистит все три контейнера (#lines, #planLines, #memorialLines)."
+      - "Дано открытие ⓘ → Тогда есть «Памятные даты: записей N, ждут M, сработало K, подарков P» и «Последнее срабатывание: …» в позиции FR-53; строка «Задач» не меняется."
+      - "Дано планы/задачи → Тогда planTasks/planStats и строка «Задач» памятные даты не считают (регресс)."
+    commands:
+      - "node --test tests/ios.test.js tests/logic.test.js"
+    definition_of_done: "Строка ⓘ, футер и поиск не смешивают памятные даты с задачами/планами."
+    escalation: "При изменении метрик diagText — сверить с FR-113."
+
+  - id: T-ANNIV-07
+    role: Developer
+    depends_on:
+      - T-ANNIV-01
+      - T-ANNIV-02
+      - T-ANNIV-03a
+      - T-ANNIV-03b
+      - T-ANNIV-04
+      - T-ANNIV-05
+      - T-ANNIV-06
+    goal: "Тесты: полный прогон четырьмя файлами, fail 0 (бамп версии — в T-ANNIV-08)."
+    inputs:
+      - "выходы T-ANNIV-01…06"
+    outputs:
+      - "обновлённые тесты"
+      - "отчёт о покрытии"
+    acceptance:
+      - "Покрытие в норме; node --check зелёный; fail 0 проверен отдельной командой, а не через grep."
+    commands:
+      - "node --test tests/logic.test.js tests/ios.test.js tests/sync.test.js tests/sync-devices.test.js"
+      - "node --test --experimental-test-coverage tests/logic.test.js tests/ios.test.js tests/sync.test.js tests/sync-devices.test.js"
+      - 'for f in app.js store.js sync.js sw.js src/*.js; do node --check "$f" || exit 1; done'
+    definition_of_done: "fail 0 явно виден отдельной командой."
+    escalation: "При красном тесте — коммит не делать."
+
+  - id: T-ANNIV-08
+    role: "PM → DevOps"
+    depends_on:
+      - T-ANNIV-07
+    goal: >-
+      Документы и релиз: FR-106…FR-115, AGENTS, USER_GUIDE .md/.html, VERSIONS,
+      APP_VERSION/CACHE (версия v253 — ЗДЕСЬ, только здесь).
+    inputs:
+      - "финальный текст ТЗ"
+      - "зелёные тесты"
+      - "команда на публикацию"
+    outputs:
+      - "specs/requirements.md"
+      - "AGENTS.md"
+      - "docs/USER_GUIDE.md"
+      - "docs/USER_GUIDE.html"
+      - "docs/VERSIONS.html"
+      - "app.js"
+      - "sw.js"
+    acceptance:
+      - "Docs в ногу, workflow success, прод отдаёт v253/extbrain-v253."
+      - "В docs зафиксировано: включение памятных дат — только после обновления всех устройств (NG-18, механики в коде нет)."
+      - "Push = релиз только по команде хозяина."
+    commands:
+      - "git commit явным списком файлов"
+      - "git push по команде хозяина"
+      - "curl https://russkin.github.io/external-brain/ с маркерами версии"
+    definition_of_done: "Версия, счётчик тестов, FR-78, USER_GUIDE и VERSIONS обновлены до бампа."
+    escalation: "Без команды хозяина push не делать."
+
+  - id: T-ANNIV-09
+    status: deferred
+    role: "Отложено — НЕ в этой версии"
+    depends_on: []
+    goal: >-
+      Сортировка памятных дат (FR-115): кнопка зарезервирована, в v253 НЕ
+      реализуется — по дате рождения, по дате смерти, по ближайшим датам,
+      по фамилии. Порядок строк в этой версии — по ближайшей дате, как у планов.
+    inputs:
+      - "FR-115"
+    outputs: []
+    acceptance:
+      - "Кнопки сортировки на странице памятных дат нет (проверяется тестом отсутствия)."
+    commands: []
+    definition_of_done: "Не входит в v253; задача возвращается в бэклог отдельной командой."
+    escalation: "Реализовывать только по явной команде хозяина после релиза."
