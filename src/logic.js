@@ -1509,7 +1509,61 @@ function createMemorial(memorials, fields, nowMs) {
   };
   var m = normMemorial(raw);
   if (!m) return null;
+  /* Обязательны lastName+firstName (FR-108, ответ хозяина 2А): без них
+   * записи нет — красная рамка живёт на уровне UI, здесь — null. */
+  if (!m.lastName || !m.firstName) return null;
   if (Array.isArray(memorials)) memorials.push(m);
+  return m;
+}
+
+/* Живая запись по id (tombstone не находит — как deleted-задача). */
+function getMemorial(memorials, id) {
+  if (!Array.isArray(memorials)) return null;
+  for (var i = 0; i < memorials.length; i++) {
+    var m = memorials[i];
+    if (m && m.id === id && !m.deleted) return m;
+  }
+  return null;
+}
+
+/* Правка полей записи (FR-108): patch { short, lastName, firstName,
+ * middleName, birthDate, birthDay, relation, deathDate, deathDay,
+ * giftOn, giftDays, lastFired }. Обязательны lastName+firstName — патч,
+ * оставляющий запись без фамилии/имени, отвергается (null) ДО применения
+ * (красная рамка — уровень UI). lastFired при перевооружении (даты,
+ * подарок) НЕ сбрасывается — его двигает только срабатывание.
+ * giftOn:false снимает обе поля подарка. Возвращает запись или null. */
+function clarifyMemorial(memorials, id, patch, nowMs) {
+  var m = getMemorial(memorials, id);
+  if (!m) return null;
+  patch = patch || {};
+  var lastName = patch.lastName != null ? normMemStr(patch.lastName, 64) : m.lastName;
+  var firstName = patch.firstName != null ? normMemStr(patch.firstName, 64) : m.firstName;
+  if (!lastName || !firstName) return null;
+  var now = toInt(nowMs, Date.now());
+  if (patch.short != null) m.short = normMemStr(patch.short, 120);
+  if (patch.lastName != null) m.lastName = lastName;
+  if (patch.firstName != null) m.firstName = firstName;
+  if (patch.middleName != null) m.middleName = normMemStr(patch.middleName, 64);
+  if (patch.relation != null) m.relation = normMemStr(patch.relation, 64);
+  if (patch.birthDate != null) m.birthDate = normPlanDate(patch.birthDate);
+  if (patch.birthDay != null) m.birthDay = normMonthDay(patch.birthDay);
+  if (patch.deathDate != null) m.deathDate = normPlanDate(patch.deathDate);
+  if (patch.deathDay != null) m.deathDay = normMonthDay(patch.deathDay);
+  if (patch.giftOn != null) {
+    if (patch.giftOn) {
+      m.giftOn = true;
+      m.giftDays = normGiftDays(patch.giftDays != null ? patch.giftDays : m.giftDays);
+    } else {
+      delete m.giftOn;
+      delete m.giftDays;
+    }
+  } else if (patch.giftDays != null && m.giftOn) {
+    m.giftDays = normGiftDays(patch.giftDays);
+  }
+  if (patch.lastFired != null) m.lastFired = toInt(patch.lastFired, 0);
+  m.updatedAt = now;
+  m.ts = now;
   return m;
 }
 
@@ -1532,6 +1586,290 @@ function memorialStatusOf(m) {
   if (m.deleted) return 'tomb';
   return toInt(m.lastFired, 0) !== 0 ? 'memorial-fired' : 'memorial';
 }
+
+/* --- Памятные даты: расчёты и тексты (FR-108…FR-111, FR-113) ---
+ * Чистые функции: без DOM и состояния, «сейчас» — параметр nowMs. */
+
+/* Родительный падеж месяца: «25 декабря», «1 января» — в строке и
+ * шаблонах пишем день + месяц («{month} {day}» из ТЗ). */
+var MEM_MONTH_GEN = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+];
+
+function memMonthGen(m) {
+  var n = parseInt(m, 10);
+  if (!(n >= 1) || n > 12) return '';
+  return MEM_MONTH_GEN[n - 1];
+}
+
+/* «Фамилия Имя Отчество» — только заполненные, без двойных пробелов. */
+function memFio(rec) {
+  if (!rec || typeof rec !== 'object') return '';
+  var parts = [];
+  var last = normMemStr(rec.lastName, 64);
+  var first = normMemStr(rec.firstName, 64);
+  var mid = normMemStr(rec.middleName, 64);
+  if (last) parts.push(last);
+  if (first) parts.push(first);
+  if (mid) parts.push(mid);
+  return parts.join(' ');
+}
+
+/* Сцепка «relation + ФИО» для заголовка дочки: ≤400, чтобы итог со
+ * скобкой влезал в normTitle 500 (FR-108). */
+function memChildBase(rec) {
+  var parts = [];
+  var rel = normMemStr(rec && rec.relation, 64);
+  if (rel) parts.push(rel);
+  var fio = memFio(rec);
+  if (fio) parts.push(fio);
+  return parts.join(' ').slice(0, 400);
+}
+
+/* Источник даты записи: жёсткий приоритет deathDate > deathDay >
+ * birthDate > birthDay (FR-109: слово «родился»/«умер» и значение в
+ * строке). which: 'auto' (дефолт) | 'birth' | 'death'. Возвращает
+ * { kind: 'death'|'birth', full: 'ДД.ММ.ГГГГ'|'' (год есть),
+ *   y: год|0 (только ММ.ДД), m, d } либо null — дат нет. */
+function memDateParts(rec, which) {
+  if (!rec || typeof rec !== 'object') return null;
+  var w = which || 'auto';
+  var kind = '', full = '', md = '';
+  if (w !== 'birth') {
+    full = normPlanDate(rec.deathDate);
+    if (full) kind = 'death';
+    else { md = normMonthDay(rec.deathDay); if (md) kind = 'death'; }
+  }
+  if (!kind && w !== 'death') {
+    full = normPlanDate(rec.birthDate);
+    if (full) kind = 'birth';
+    else { md = normMonthDay(rec.birthDay); if (md) kind = 'birth'; else full = ''; }
+  }
+  if (!kind) return null;
+  if (full) {
+    var p = ymdParts(full);
+    return { kind: kind, full: full, y: p.y, m: p.m, d: p.d };
+  }
+  var q = md.split('.');
+  return { kind: kind, full: '', y: 0,
+    m: parseInt(q[0], 10), d: parseInt(q[1], 10) };
+}
+
+/* Дата источника в заданном году: 29.02 → 28.02 в невисокосный (та же
+ * подгибка, что у повторов — addRepeatStep, FR-110). */
+function memDateInYear(p, year) {
+  if (!p) return '';
+  var d = p.d;
+  var dim = daysInMonth(year, p.m);
+  if (d > dim) d = dim;
+  return ymdStr({ y: year, m: p.m, d: d });
+}
+
+/* Ближайшая дата: в текущем году, если ещё не наступила (или наступила
+ * сегодня), иначе в следующем. Год подставляется всегда — ежегодность
+ * подразумевается, поля повтора не пишутся (NG-17). Пусто — дат нет. */
+function nextMemorialDate(rec, nowMs, which) {
+  var p = memDateParts(rec, which);
+  if (!p) return '';
+  var now = toInt(nowMs, Date.now());
+  var t = msToYmd(now);
+  var today = ymdToDays({ y: t.y, m: t.m, d: t.d });
+  var cand = memDateInYear(p, t.y);
+  if (ymdToDays(ymdParts(cand)) < today) cand = memDateInYear(p, t.y + 1);
+  return cand;
+}
+
+/* Дни от локального дня nowMs до ближайшей даты источника (0 — сегодня). */
+function memDaysTo(rec, nowMs, which) {
+  var s = nextMemorialDate(rec, nowMs, which);
+  if (!s) return null;
+  var now = toInt(nowMs, Date.now());
+  var t = msToYmd(now);
+  return ymdToDays(ymdParts(s)) - ymdToDays({ y: t.y, m: t.m, d: t.d });
+}
+
+/* Календарные дни до ближайшей даты (нижний шильдик FR-109); null —
+ * дат нет. */
+function memDaysLeft(rec, nowMs) {
+  return memDaysTo(rec, nowMs, 'auto');
+}
+
+/* Возраст к ближайшему дню рождения: год ближайшей даты − год рождения
+ * (FR-110, Q1: 25.12 в 2026 ещё не наступило → 67 при рождении 1959,
+ * после → 68). Без года (только ММ.ДД) — null. */
+function memAge(rec, nowMs) {
+  var p = memDateParts(rec, 'birth');
+  if (!p || !p.y) return null;
+  var next = nextMemorialDate(rec, nowMs, 'birth');
+  return ymdParts(next).y - p.y;
+}
+
+/* Полных лет до ближайшей годовщины смерти (зеркально memAge):
+ * 2016 и дата ещё не прошла → 10, после → 11. Без года — null. */
+function memYearsSince(rec, nowMs) {
+  var p = memDateParts(rec, 'death');
+  if (!p || !p.y) return null;
+  var next = nextMemorialDate(rec, nowMs, 'death');
+  return ymdParts(next).y - p.y;
+}
+
+/* Полные годы/месяцы/дни от выбранного источника (приоритет deathDate >
+ * deathDay > birthDate > birthDay) до сегодня; без года — null (FR-110). */
+function memElapsed(rec, nowMs) {
+  var p = memDateParts(rec);
+  if (!p || !p.y) return null;
+  var b = msToYmd(toInt(nowMs, Date.now()));
+  var days = b.d - p.d;
+  var months = b.m - p.m;
+  var years = b.y - p.y;
+  if (days < 0) {
+    months -= 1;
+    var pm = b.m - 1, py = b.y;
+    if (pm < 1) { pm = 12; py -= 1; }
+    days += daysInMonth(py, pm);
+  }
+  if (months < 0) { months += 12; years -= 1; }
+  return { years: years, months: months, days: days };
+}
+
+/* Строка списка (FR-109): «Ф И О · родился/умер · значение ·
+ * N лет M мес. K дн.». Четвёртый сегмент — только если у источника есть
+ * год; без дат — одно ФИО. Многоточия нет (рисует UI). */
+function memRowText(rec, nowMs) {
+  if (!rec || rec.deleted) return '';
+  var seg = [];
+  var fio = memFio(rec);
+  if (fio) seg.push(fio);
+  var p = memDateParts(rec);
+  if (p) {
+    seg.push(p.kind === 'death' ? 'умер' : 'родился');
+    if (p.full) seg.push(p.full);
+    else {
+      var two = function (n) { return (n < 10 ? '0' : '') + n; };
+      /* ММ.ДД храним, в строке печатаем ДД.ММ — как в примере FR-109
+       * («25.12»): русский читает и полную дату, и месяц-число одинаково. */
+      seg.push(two(p.d) + '.' + two(p.m));
+    }
+    if (p.y) {
+      var e = memElapsed(rec, nowMs);
+      if (e) seg.push(e.years + ' лет ' + e.months + ' мес. ' + e.days + ' дн.');
+    }
+  }
+  return seg.join(' · ');
+}
+
+/* Шаблон дочки (FR-111) по выбранному источнику: рождение —
+ * «Поздравить с днём рождения …», смерть — «Упомянуть …». Опускаем
+ * аккуратно: нет relation/middleName — без них; нет года у источника —
+ * без скобочной части; нет дат или пустое «relation+ФИО» — '' (дочку не
+ * создаём, как planChildTitle у битой даты). */
+function memChildTitle(rec, nowMs) {
+  if (!rec || rec.deleted) return '';
+  var p = memDateParts(rec);
+  if (!p) return '';
+  var base = memChildBase(rec);
+  if (!base) return '';
+  var verb = p.kind === 'death' ? 'Упомянуть ' : 'Поздравить с днём рождения ';
+  var tail = '';
+  if (p.y && p.kind === 'death') {
+    var y = memYearsSince(rec, nowMs);
+    if (y != null) tail = p.d + ' ' + memMonthGen(p.m) + ' - ' + y +
+      ' лет назад с ' + p.y + ' года';
+  } else if (p.y) {
+    var a = memAge(rec, nowMs);
+    if (a != null) tail = p.d + ' ' + memMonthGen(p.m) + ' - исполняется ' +
+      a + ' лет с ' + p.y + ' года';
+  }
+  return normTitle(tail ? verb + base + ' (' + tail + ')' : verb + base);
+}
+
+/* Дочка подарка (FR-111): только при giftOn и без death-полей (умершему
+ * подарок не выбираем); без года рождения — без скобочной части. */
+function giftChildTitle(rec, nowMs) {
+  if (!rec || rec.deleted || !rec.giftOn) return '';
+  if (normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay)) return '';
+  var p = memDateParts(rec, 'birth');
+  if (!p) return '';
+  var base = memChildBase(rec);
+  if (!base) return '';
+  var tail = '';
+  if (p.y) {
+    var a = memAge(rec, nowMs);
+    if (a != null) tail = 'день рождения ' + p.d + ' ' + memMonthGen(p.m) +
+      ' - исполняется ' + a + ' лет';
+  }
+  var head = 'Выбрать подарок для ';
+  return normTitle(tail ? head + base + ' (' + tail + ')' : head + base);
+}
+
+/* Детект главного срабатывания (чистый: без гейта и мутирования — сам
+ * огонь в app.js): дата ТЕКУЩЕГО года уже наступила И запись в этом году
+ * ещё не срабатывала (lastFired ≥ дня кандидата — дубля нет).
+ * 'death' | 'birth' | ''. */
+function memDueKind(rec, nowMs) {
+  if (!rec || rec.deleted) return '';
+  var p = memDateParts(rec);
+  if (!p) return '';
+  var t = msToYmd(toInt(nowMs, Date.now()));
+  var today = ymdToDays({ y: t.y, m: t.m, d: t.d });
+  var candDays = ymdToDays(ymdParts(memDateInYear(p, t.y)));
+  if (candDays > today) return '';
+  var lf = toInt(rec.lastFired, 0);
+  if (lf && ymdToDays(msToYmd(lf)) >= candDays) return '';
+  return p.kind;
+}
+
+/* Готовность подарка (FR-111): giftOn, день рождения есть, death-полей
+ * нет и до дня рождения 1..giftDays дней (сам день — уже главный повод).
+ * lastFired ≥ начала окна — в этом окне уже срабатывали, дубля нет. */
+function memGiftDue(rec, nowMs) {
+  if (!rec || rec.deleted || !rec.giftOn) return false;
+  if (normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay)) return false;
+  var p = memDateParts(rec, 'birth');
+  if (!p) return false;
+  var t = msToYmd(toInt(nowMs, Date.now()));
+  var candDays = ymdToDays(ymdParts(memDateInYear(p, t.y)));
+  var days = candDays - ymdToDays({ y: t.y, m: t.m, d: t.d });
+  var lim = normGiftDays(rec.giftDays);
+  if (days < 1 || days > lim) return false;
+  var lf = toInt(rec.lastFired, 0);
+  if (lf && ymdToDays(msToYmd(lf)) >= candDays - lim) return false;
+  return true;
+}
+
+/* Счётчики футера (FR-113): живые записи; запись с рождением и смертью
+ * идёт в «дней рождений (в т.ч. умерли)», в «смертей» — только без даты
+ * рождения. Нулевые значения печатаются всегда (все ключи на месте). */
+function memStats(memorials) {
+  var out = { total: 0, births: 0, birthsWithDeath: 0, deathsWithoutBirth: 0 };
+  var list = normalizeMemorials(memorials);
+  for (var i = 0; i < list.length; i++) {
+    var m = list[i];
+    if (m.deleted) continue;
+    out.total++;
+    var hasB = !!(m.birthDate || m.birthDay);
+    var hasD = !!(m.deathDate || m.deathDay);
+    if (hasB) { out.births++; if (hasD) out.birthsWithDeath++; }
+    else if (hasD) out.deathsWithoutBirth++;
+  }
+  return out;
+}
+
+/* Диспетчер текста дочки (FR-111): план → planChildTitle, памятная дата →
+ * memChildTitle, подарок (item.event === 'gift') → giftChildTitle.
+ * Обёртка dueAll: { mem: запись, event: 'birth'|'death'|'gift' }; план —
+ * сама задача, запись можно дать и без обёртки (событие по источнику). */
+function fireChildTitle(item, nowMs) {
+  if (!item || typeof item !== 'object') return '';
+  if (item.mem && typeof item.mem === 'object') {
+    return item.event === 'gift' ? giftChildTitle(item.mem, nowMs)
+      : memChildTitle(item.mem, nowMs);
+  }
+  if (isMemorialRec(item)) return memChildTitle(item, nowMs);
+  return planChildTitle(item.title, item.planDate);
+}
+
 
 /* --- Целостность данных (FR-105) ---
  * Свои счётчики (НЕ stats/todoCount — те исключают пустые строки и планы):
@@ -2084,7 +2422,22 @@ var api = {
   cloneMemorial: cloneMemorial,
   restoreMemorialsWithTombstones: restoreMemorialsWithTombstones,
   createMemorial: createMemorial,
+  getMemorial: getMemorial,
+  clarifyMemorial: clarifyMemorial,
   memorialStatusOf: memorialStatusOf,
+  memMonthGen: memMonthGen,
+  nextMemorialDate: nextMemorialDate,
+  memAge: memAge,
+  memYearsSince: memYearsSince,
+  memElapsed: memElapsed,
+  memDaysLeft: memDaysLeft,
+  memRowText: memRowText,
+  memChildTitle: memChildTitle,
+  giftChildTitle: giftChildTitle,
+  memDueKind: memDueKind,
+  memGiftDue: memGiftDue,
+  memStats: memStats,
+  fireChildTitle: fireChildTitle,
   integrityStatusOf: integrityStatusOf,
   mergeTask: mergeTask,
   mergeTasks: mergeTasks,

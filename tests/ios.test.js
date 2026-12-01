@@ -2485,14 +2485,14 @@ describe('T-ANNIV-01: чтение слепков истории (FR-107/D4, р�
       L.createTask(arr, 'Одна', 100, { id: 't1' });
       L.createTask(arr, 'Два', 100, { id: 't2' });
       const mems = [];
-      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов' }, 100);
+      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов', firstName: 'Иван' }, 100);
       const { ctx, state } = makeC(L.normalizeTasks(arr), L.normalizeMemorials(mems));
       H.init(ctx);
       /* Шаг: состояние ДО правки. */
       H.pushUndo(H.snapFull());
       /* Правка: задача ушла, памятная дата добавлена. */
       state.tasks = state.tasks.filter((t) => t.id !== 't2');
-      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр' }, 200);
+      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр', firstName: 'Пётр' }, 200);
       state.updatedAt = 200;
       H.doUndo();
       assert.equal(state.tasks.length, 2, 'задача восстановлена');
@@ -2514,14 +2514,14 @@ describe('T-ANNIV-01: чтение слепков истории (FR-107/D4, р�
       const arr = L.blankTasks();
       L.createTask(arr, 'Одна', 100, { id: 't1' });
       const mems = [];
-      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов' }, 100);
+      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов', firstName: 'Иван' }, 100);
       const { ctx, state } = makeC(L.normalizeTasks(arr), L.normalizeMemorials(mems));
       H.init(ctx);
       /* Слепок ДО версии FR-107: чистый массив задач, без memorials. */
       H.pushUndo({ tasks: JSON.stringify(state.tasks) });
       /* Правка обеих сторон. */
       state.tasks = [];
-      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр' }, 200);
+      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр', firstName: 'Пётр' }, 200);
       H.doUndo();
       assert.equal(state.tasks.length, 1, 'задачи вернулись из старого слепка');
       assert.equal(state.tasks[0].id, 't1');

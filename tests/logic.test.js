@@ -1804,7 +1804,7 @@ describe('памятные даты: модель и слияние (FR-107)', (
     assert.equal(arr.length, 1, 'запись добавлена в массив');
     assert.equal(m.ts, 500, 'ts = now');
     assert.equal(m.lastName, 'Пётр');
-    assert.equal(L.createMemorial(arr, { id: 'x' }, 600).id, 'x',
+    assert.equal(L.createMemorial(arr, { id: 'x', lastName: 'X', firstName: 'Y' }, 600).id, 'x',
       'свой id берётся как есть');
     assert.equal(L.normMemorial(null), null, 'null не превращается в запись');
   });
@@ -2032,14 +2032,360 @@ describe('памятные даты: краевые ветки (FR-107)', () => 
     assert.equal(out3[0].ts, 10, 'могила без bumpTs не переписана');
   });
 
-  it('createMemorial: без полей и без nowMs', () => {
+  it('createMemorial: обязательны lastName/firstName, giftOn:false без giftDays', () => {
     const arr = [];
-    const m = L.createMemorial(arr);
-    assert.equal(arr.length, 1, 'fields/nowMs по умолчанию');
+    const m = L.createMemorial(arr, { lastName: 'Иванов', firstName: 'Иван' });
+    assert.equal(arr.length, 1, 'валидная запись в массиве (nowMs по умолчанию)');
     assert.ok(m.id, 'id сгенерирован');
     assert.equal(m.deleted, false);
+    /* Обязательны lastName+firstName (FR-108/2А) — иначе null, в массив не идёт. */
+    assert.equal(L.createMemorial(arr, { id: 'b', firstName: 'Иван' }), null, 'без фамилии');
+    assert.equal(L.createMemorial(arr, { id: 'c', lastName: 'Иванов' }), null, 'без имени');
+    assert.equal(L.createMemorial(arr, { id: 'd' }), null, 'без обоих');
+    assert.equal(L.createMemorial(arr, { id: 'e', lastName: '', firstName: 'Иван' }), null,
+      'пустая фамилия после trim');
+    assert.equal(arr.length, 1, 'отклонённые не попадают в массив');
     /* giftOn:false с giftDays не пишет giftDays. */
     const n = L.normMemorial({ id: 'z', giftOn: false, giftDays: 3 });
     assert.equal('giftDays' in n, false);
+  });
+});
+
+describe('памятные даты: расчёты и тексты (FR-108…FR-113)', () => {
+  /* Локальное время (форматы дат календарные, TZ не важен). */
+  function localMs(y, mo, d, h) { return new Date(y, mo - 1, d, h || 12, 0, 0).getTime(); }
+  function mem(patch) {
+    return Object.assign({
+      id: 'm1', short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: 'Иванович', birthDate: '25.12.1959', birthDay: '',
+      relation: '', deathDate: '', deathDay: '', lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+  const NOW = localMs(2026, 11, 1); /* 01.11.2026 — до 25.12 */
+
+  it('экспорты расчётов в api (DoD)', () => {
+    for (const n of ['clarifyMemorial', 'getMemorial', 'nextMemorialDate',
+      'memAge', 'memYearsSince', 'memElapsed', 'memDaysLeft', 'memMonthGen',
+      'memRowText', 'memChildTitle', 'giftChildTitle', 'memDueKind',
+      'memGiftDue', 'memStats', 'fireChildTitle']) {
+      assert.equal(typeof L[n], 'function', 'нет экспорта ' + n);
+    }
+  });
+
+  it('clarifyMemorial: дата/подарок пишутся, lastFired не сбрасывается', () => {
+    const arr = [];
+    L.createMemorial(arr, { id: 'x', lastName: 'Иванов', firstName: 'Иван',
+      deathDay: '12.25' }, 100);
+    L.clarifyMemorial(arr, 'x', { lastFired: 500 }, 200); /* сработала */
+    const out = L.clarifyMemorial(arr, 'x', {
+      deathDate: '25.12.2016', giftOn: true, giftDays: 5 }, 300);
+    assert.equal(out.deathDate, '25.12.2016', 'дата пишется');
+    assert.equal(out.giftOn, true, 'giftOn пишется');
+    assert.equal(out.giftDays, 5, 'giftDays пишется');
+    assert.equal(out.lastFired, 500, 'lastFired при перевооружении не сброшен');
+    assert.equal(out.ts, 300, 'ts = now');
+    assert.equal(out.updatedAt, 300);
+    /* Пустой giftDays при включённом giftOn → дефолт 7. */
+    assert.equal(L.clarifyMemorial(arr, 'x', { giftDays: '' }, 400).giftDays, 7);
+    /* giftOn:false снимает обе поля подарка. */
+    const off = L.clarifyMemorial(arr, 'x', { giftOn: false }, 500);
+    assert.equal(off.giftOn, undefined, 'giftOn снят');
+    assert.equal('giftDays' in off, false, 'giftDays снят вместе с флагом');
+    /* Патч, оставляющий запись без фамилии/имени, отвергается целиком. */
+    assert.equal(L.clarifyMemorial(arr, 'x', { lastName: '   ' }, 600), null);
+    assert.equal(L.getMemorial(arr, 'x').lastName, 'Иванов',
+      'отклонённый патч не применился');
+    assert.equal(L.clarifyMemorial(arr, 'x', { firstName: '' }, 700), null);
+    /* Нет записи (или она в могиле) — null. */
+    assert.equal(L.clarifyMemorial(arr, 'nope', { lastName: 'X', firstName: 'Y' }), null);
+    assert.equal(L.getMemorial(arr, 'nope'), null);
+    assert.equal(L.getMemorial(arr, 'tomb'), null, 'могила не находится');
+    /* Невалидные даты правятся в пустоту (как norm). */
+    const bad = L.clarifyMemorial(arr, 'x', { birthDate: '31.02.2000', birthDay: '13.45' }, 800);
+    assert.equal(bad.birthDate, '', '31.02 — битая');
+    assert.equal(bad.birthDay, '', '13.45 — битая');
+  });
+
+  it('NG-15: clarifyTask памятные даты не пишет', () => {
+    const t = L.blankTasks();
+    L.createTask(t, 'Задача', 100, { id: 't1' });
+    L.clarifyTask(t, 't1', { lastName: 'Иванов', firstName: 'Иван',
+      birthDate: '25.12.1959', giftOn: true, giftDays: 7, lastFired: 5,
+      relation: 'дед', short: 'коротко' }, 200);
+    const task = L.getTask(t, 't1');
+    assert.equal(task.title, 'Задача');
+    assert.equal(task.lastName, undefined, 'lastName не пишется в задачу');
+    assert.equal(task.firstName, undefined);
+    assert.equal(task.birthDate, undefined, 'birthDate не пишется в задачу');
+    assert.equal(task.giftOn, undefined);
+    assert.equal(task.giftDays, undefined);
+    assert.equal(task.lastFired, undefined);
+    assert.equal(task.relation, undefined);
+    assert.equal(task.short, undefined);
+    assert.equal(L.normalizeTask({ id: 'y', title: 'З', lastName: 'X' }).lastName, undefined,
+      'normalizeTask вычищает поля памятной даты');
+  });
+
+  it('nextMemorialDate: сегодня/прошло → следующий год (FR-110)', () => {
+    const r = mem();
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 11, 1)), '25.12.2026',
+      'ещё не наступило — текущий год');
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 12, 25)), '25.12.2026',
+      'наступила сегодня — текущий год');
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 12, 26)), '25.12.2027',
+      'прошла — следующий год');
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 11, 1), 'death'), '',
+      'для смерти даты нет');
+    assert.equal(L.nextMemorialDate(mem({ birthDate: '' }), localMs(2026, 1, 1)), '',
+      'дат нет — пусто');
+    assert.equal(L.nextMemorialDate(null, localMs(2026, 1, 1)), '', 'null — пусто');
+    /* Только ММ.ДД: год подставляется (поле повтора не пишется). */
+    assert.equal(L.nextMemorialDate(mem({ birthDate: '', birthDay: '12.25' }),
+      localMs(2026, 11, 1)), '25.12.2026');
+  });
+
+  it('nextMemorialDate: 29.02 → 28.02 в невисокосный, 29.02 в високосный', () => {
+    const r = mem({ birthDate: '29.02.2000' });
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 1, 1)), '28.02.2026',
+      '2026 не високосный — кламп 28');
+    assert.equal(L.nextMemorialDate(r, localMs(2026, 3, 1)), '28.02.2027',
+      'после 28.02 ушли в следующий год');
+    assert.equal(L.nextMemorialDate(r, localMs(2028, 1, 1)), '29.02.2028',
+      '2028 високосный — снова 29');
+    assert.equal(L.nextMemorialDate(r, localMs(2028, 3, 1)), '28.02.2029',
+      '2029 невисокосный');
+  });
+
+  it('memDaysLeft: календарные дни до ближайшей даты', () => {
+    assert.equal(L.memDaysLeft(mem(), localMs(2026, 11, 1)), 54, '01.11 → 25.12');
+    assert.equal(L.memDaysLeft(mem(), localMs(2026, 12, 24)), 1, 'завтра');
+    assert.equal(L.memDaysLeft(mem(), localMs(2026, 12, 25)), 0, 'сегодня');
+    assert.equal(L.memDaysLeft(mem({ birthDate: '', birthDay: '' }), NOW), null,
+      'дат нет — null');
+  });
+
+  it('memAge: год ближайшего дня рождения (1959/2026 → 67, после → 68)', () => {
+    const r = mem();
+    assert.equal(L.memAge(r, localMs(2026, 11, 1)), 67, '25.12 ещё не наступило');
+    assert.equal(L.memAge(r, localMs(2026, 12, 25)), 67, 'в день — текущий год');
+    assert.equal(L.memAge(r, localMs(2026, 12, 26)), 68, 'после даты — следующий');
+    assert.equal(L.memAge(mem({ birthDate: '', birthDay: '12.25' }), NOW), null,
+      'без года — null');
+    assert.equal(L.memAge(mem({ birthDate: '' }), NOW), null, 'дат рождения нет');
+    /* birthDate главнее birthDay: год берётся из полной даты. */
+    assert.equal(L.memAge(mem({ birthDate: '25.12.1959', birthDay: '01.03' }), NOW), 67);
+  });
+
+  it('memYearsSince: год ближайшей годовщины смерти (2016 → 10, после → 11)', () => {
+    const r = mem({ birthDate: '', deathDate: '25.12.2016' });
+    assert.equal(L.memYearsSince(r, localMs(2026, 11, 1)), 10, 'дата ещё не прошла');
+    assert.equal(L.memYearsSince(r, localMs(2026, 12, 25)), 10, 'в день — текущий');
+    assert.equal(L.memYearsSince(r, localMs(2026, 12, 26)), 11, 'прошла — следующий');
+    assert.equal(L.memYearsSince(mem({ deathDate: '', deathDay: '12.25' }), NOW), null,
+      'без года — null');
+    assert.equal(L.memYearsSince(mem({ deathDate: '' }), NOW), null, 'даты смерти нет');
+    /* deathDate главнее deathDay. */
+    assert.equal(L.memYearsSince(mem({ deathDate: '25.12.2016', deathDay: '07.07' }), NOW), 10);
+  });
+
+  it('приоритет дат: deathDate > deathDay > birthDate > birthDay', () => {
+    const both = mem({ deathDate: '01.01.2016', deathDay: '07.07' });
+    assert.equal(L.nextMemorialDate(both, NOW), '01.01.2027', 'смерть главнее рождения');
+    assert.ok(L.memRowText(both, NOW).includes('· умер · 01.01.2016'),
+      'значение из deathDate');
+    assert.equal(L.nextMemorialDate(mem({ birthDate: '25.12.1959', birthDay: '01.03' }),
+      NOW), '25.12.2026', 'полная дата главнее месяца-числа');
+    assert.equal(L.nextMemorialDate(mem({ birthDate: '', birthDay: '15.12',
+      deathDate: '', deathDay: '07.07' }), NOW), '07.07.2027',
+      'deathDay главнее birthDay (даже когда рождение ближе по календарю)');
+    assert.ok(L.memRowText(mem({ deathDate: '', deathDay: '07.07' }), NOW)
+      .includes('· умер · 07.07'), 'значение из deathDay');
+    assert.ok(L.memRowText(mem(), NOW).includes('· родился · 25.12.1959'),
+      'нет death — берём birth');
+  });
+
+  it('memElapsed: полные годы/месяцы/дни; без года — null', () => {
+    assert.deepEqual(L.memElapsed(mem(), localMs(2026, 12, 26)),
+      { years: 67, months: 0, days: 1 });
+    assert.deepEqual(L.memElapsed(mem(), localMs(2026, 11, 1)),
+      { years: 66, months: 10, days: 7 });
+    assert.deepEqual(L.memElapsed(mem(), localMs(2026, 12, 25)),
+      { years: 67, months: 0, days: 0 }, 'в день рождения — ровно 67');
+    assert.equal(L.memElapsed(mem({ birthDate: '', birthDay: '12.25' }), NOW), null,
+      'без года — не считается');
+    assert.equal(L.memElapsed(mem({ birthDate: '', birthDay: '' }), NOW), null,
+      'дат нет — null');
+    /* Источник — приоритет: смерть, а не рождение. */
+    assert.deepEqual(L.memElapsed(mem({ deathDate: '01.01.2016' }), localMs(2026, 11, 1)),
+      { years: 10, months: 10, days: 0 });
+  });
+
+  it('memRowText: формат FR-109, 4-й сегмент только с годом', () => {
+    assert.equal(L.memRowText(mem(), NOW),
+      'Иванов Иван Иванович · родился · 25.12.1959 · 66 лет 10 мес. 7 дн.');
+    /* Только deathDay: год нет → 4-го сегмента (и верхнего шильдика) нет. */
+    const onlyDeathDay = mem({ birthDate: '', middleName: '', lastName: 'Петров',
+      firstName: 'Пётр', deathDate: '', deathDay: '12.25' });
+    assert.equal(L.memRowText(onlyDeathDay, NOW), 'Петров Пётр · умер · 25.12');
+    assert.equal(L.memRowText(onlyDeathDay, NOW).split(' · ').length, 3,
+      'три сегмента, сегмента лет нет');
+    /* Без middleName — без него; без дат — одно ФИО. */
+    assert.equal(L.memRowText(mem({ middleName: '' }), NOW),
+      'Иванов Иван · родился · 25.12.1959 · 66 лет 10 мес. 7 дн.');
+    assert.equal(L.memRowText(mem({ birthDate: '', birthDay: '' }), NOW),
+      'Иванов Иван Иванович');
+    assert.equal(L.memRowText(mem({ lastName: '', firstName: '', middleName: '',
+      birthDate: '', birthDay: '' }), NOW), '', 'пустая запись — пустая строка');
+    assert.equal(L.memRowText(mem({ deleted: true }), NOW), '', 'могила — пусто');
+  });
+
+  it('memMonthGen: родительный падеж месяца', () => {
+    assert.equal(L.memMonthGen(12), 'декабря');
+    assert.equal(L.memMonthGen(1), 'января');
+    assert.equal(L.memMonthGen('7'), 'июля');
+    assert.equal(L.memMonthGen(0), '', 'месяца 0 нет');
+    assert.equal(L.memMonthGen(13), '', 'месяца 13 нет');
+    assert.equal(L.memMonthGen(''), '', 'пусто');
+    assert.equal(L.memMonthGen('мусор'), '', 'мусор');
+    assert.equal(L.memMonthGen(null), '', 'null');
+  });
+
+  it('memChildTitle: шаблоны дня рождения и годовщины (FR-111)', () => {
+    assert.equal(L.memChildTitle(mem({ relation: 'дедушке', middleName: '' }), NOW),
+      'Поздравить с днём рождения дедушке Иванов Иван ' +
+      '(25 декабря - исполняется 67 лет с 1959 года)');
+    assert.equal(L.memChildTitle(mem({ relation: 'бабушке', birthDate: '',
+      deathDate: '25.12.2016' }), NOW),
+      'Упомянуть бабушке Иванов Иван Иванович (25 декабря - 10 лет назад с 2016 года)');
+    /* Приоритет: смерть важнее рождения — шаблон «Упомянуть». */
+    assert.ok(L.memChildTitle(mem({ deathDate: '25.12.2016' }), NOW)
+      .startsWith('Упомянуть '), 'источник — death');
+    /* Опускание отсутствующих частей. */
+    assert.equal(L.memChildTitle(mem({ relation: '', middleName: '' }), NOW),
+      'Поздравить с днём рождения Иванов Иван ' +
+      '(25 декабря - исполняется 67 лет с 1959 года)', 'без relation и отчества');
+    assert.equal(L.memChildTitle(mem({ birthDate: '', middleName: '', relation: '',
+      deathDate: '', deathDay: '12.25' }), NOW), 'Упомянуть Иванов Иван',
+      'без года — без скобочной части');
+    assert.equal(L.memChildTitle(mem({ birthDate: '', birthDay: '',
+      deathDate: '', deathDay: '' }), NOW), '', 'дат нет — дочки нет');
+    assert.equal(L.memChildTitle(mem({ lastName: '', firstName: '',
+      middleName: '' }), NOW), '',
+      'пустое «relation+ФИО» — дочки нет');
+    assert.equal(L.memChildTitle(mem({ deleted: true }), NOW), '', 'могила — пусто');
+  });
+
+  it('giftChildTitle: шаблон подарка без года — без скобок', () => {
+    assert.equal(L.giftChildTitle(mem({ relation: 'дедушке', giftOn: true }), NOW),
+      'Выбрать подарок для дедушке Иванов Иван Иванович ' +
+      '(день рождения 25 декабря - исполняется 67 лет)');
+    assert.equal(L.giftChildTitle(mem({ giftOn: true, birthDate: '', birthDay: '12.25' }),
+      NOW), 'Выбрать подарок для Иванов Иван Иванович', 'без года — без скобок');
+    assert.equal(L.giftChildTitle(mem({ giftOn: true, birthDate: '' }), NOW), '',
+      'дня рождения нет — дочки нет');
+    assert.equal(L.giftChildTitle(mem({ giftOn: false }), NOW), '',
+      'без giftOn — подарка нет');
+    assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '01.01.2020' }), NOW),
+      '', 'death-поля — подарка нет (acceptance)');
+    assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '',
+      deathDay: '01.01' }), NOW), '', 'deathDay — тоже подарка нет');
+  });
+
+  it('memGiftDue: окно giftDays и запрет при death-полях (acceptance)', () => {
+    const g = mem({ relation: 'дедушке', giftOn: true, giftDays: 7 });
+    assert.equal(L.memGiftDue(g, localMs(2026, 12, 17)), false, 'за 8 дней — рано');
+    assert.equal(L.memGiftDue(g, localMs(2026, 12, 18)), true, 'за 7 дней — граница');
+    assert.equal(L.memGiftDue(g, localMs(2026, 12, 24)), true, 'за 1 день');
+    assert.equal(L.memGiftDue(g, localMs(2026, 12, 25)), false,
+      'в день рождения — уже главный повод');
+    assert.equal(L.memGiftDue(g, localMs(2026, 11, 1)), false, 'ещё далеко');
+    assert.equal(L.memGiftDue(mem({ giftOn: false }), localMs(2026, 12, 20)), false,
+      'флаг выключен');
+    /* giftOn и death-поля → подарка не создаётся. */
+    assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '01.01.2020' }),
+      localMs(2026, 12, 20)), false, 'deathDate — без подарка');
+    assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '', deathDay: '01.01' }),
+      localMs(2026, 12, 20)), false, 'deathDay — без подарка');
+    /* Окно уже срабатывало (lastFired ≥ начала окна) — дубля нет. */
+    assert.equal(L.memGiftDue(mem({ giftOn: true, lastFired: localMs(2026, 12, 18) }),
+      localMs(2026, 12, 19)), false, 'в этом окне уже срабатывала');
+    assert.equal(L.memGiftDue(mem({ giftOn: true, lastFired: localMs(2026, 11, 1) }),
+      localMs(2026, 12, 20)), true, 'прошлогодняя/давняя метка окно не блокирует');
+    /* Нет даты рождения — подарок не считается. */
+    assert.equal(L.memGiftDue(mem({ giftOn: true, birthDate: '', birthDay: '' }),
+      localMs(2026, 12, 20)), false);
+    assert.equal(L.memGiftDue(null, NOW), false, 'null — false');
+  });
+
+  it('memDueKind: главная дата текущего года наступила и не срабатывала', () => {
+    const r = mem();
+    assert.equal(L.memDueKind(r, localMs(2026, 11, 1)), '', 'до 25.12 — не пора');
+    assert.equal(L.memDueKind(r, localMs(2026, 12, 25)), 'birth', 'в день — пора');
+    assert.equal(L.memDueKind(r, localMs(2026, 12, 26)), 'birth',
+      'после даты в этом году — пора, пока не срабатывала');
+    assert.equal(L.memDueKind(mem({ lastFired: localMs(2026, 12, 25) }),
+      localMs(2026, 12, 26)), '', 'сработала — дубля нет');
+    assert.equal(L.memDueKind(mem({ lastFired: localMs(2025, 12, 25) }),
+      localMs(2026, 12, 26)), 'birth', 'прошлогодний огонь не мешает');
+    assert.equal(L.memDueKind(mem({ birthDate: '', deathDate: '01.01.2016' }),
+      localMs(2026, 1, 1)), 'death', 'источник — смерть');
+    assert.equal(L.memDueKind(mem({ birthDate: '', birthDay: '' }), NOW), '',
+      'дат нет — не срабатывает');
+    assert.equal(L.memDueKind(mem({ deleted: true }), localMs(2026, 12, 25)), '',
+      'могила не срабатывает');
+  });
+
+  it('memStats: классификация записей и нулевые счётчики (acceptance)', () => {
+    const list = [
+      mem({ id: 'a', birthDate: '25.12.1959', deathDate: '01.01.2020' }),
+      mem({ id: 'b', birthDate: '', birthDay: '12.25' }),
+      mem({ id: 'c', birthDate: '', birthDay: '', deathDate: '01.01.2020' }),
+      mem({ id: 'd', birthDate: '', birthDay: '', deathDate: '', short: 'без дат' }),
+      mem({ id: 'e', deleted: true, birthDate: '01.01.2000' })
+    ];
+    assert.deepEqual(L.memStats(list),
+      { total: 4, births: 2, birthsWithDeath: 1, deathsWithoutBirth: 1 },
+      'рождение+смерть — в «дней рождений (в т.ч. умерли)», могилы нет');
+    assert.deepEqual(L.memStats([]),
+      { total: 0, births: 0, birthsWithDeath: 0, deathsWithoutBirth: 0 },
+      'нули печатаются всегда');
+    assert.deepEqual(L.memStats(undefined),
+      { total: 0, births: 0, birthsWithDeath: 0, deathsWithoutBirth: 0 },
+      'нет массива — нули');
+    assert.deepEqual(L.memStats([null, 42, mem({ id: 'z' })]),
+      { total: 1, births: 1, birthsWithDeath: 0, deathsWithoutBirth: 0 },
+      'мусор в массиве пропускается');
+  });
+
+  it('fireChildTitle: диспетчер план / памятная дата / подарок', () => {
+    assert.equal(L.fireChildTitle({ title: 'Купить масло', planDate: '16.10.2026' }),
+      'Купить масло (16.10.2026)', 'план — planChildTitle');
+    assert.equal(L.fireChildTitle({ title: 'X', planDate: '' }), '', 'битый план — пусто');
+    const r = mem({ relation: '', middleName: '', giftOn: true });
+    assert.ok(L.fireChildTitle({ mem: r, event: 'birth' }, NOW)
+      .startsWith('Поздравить с днём рождения '), 'event birth → memChildTitle');
+    assert.ok(L.fireChildTitle({ mem: r, event: 'death' }, NOW).startsWith('Поздравить '),
+      'event death у записи без death-полей идёт по источнику (рождение)');
+    assert.ok(L.fireChildTitle({ mem: mem({ deathDate: '25.12.2016' }), event: 'death' }, NOW)
+      .startsWith('Упомянуть '), 'event death → «Упомянуть»');
+    assert.ok(L.fireChildTitle({ mem: r, event: 'gift' }, NOW)
+      .startsWith('Выбрать подарок для '), 'event gift → giftChildTitle');
+    assert.ok(L.fireChildTitle(r, NOW)
+      .startsWith('Поздравить с днём рождения '), 'запись без обёртки — по источнику');
+    assert.equal(L.fireChildTitle(null), '', 'null — пусто');
+    assert.equal(L.fireChildTitle(undefined), '', 'undefined — пусто');
+    assert.equal(L.fireChildTitle('мусор'), '', 'строка — пусто');
+    assert.equal(L.fireChildTitle({}), '', 'пустой объект — пусто');
+  });
+
+  it('модели дочки держат лимит: relation+ФИО ≤400, итог ≤500', () => {
+    const long = mem({ lastName: 'И'.repeat(64), firstName: 'И'.repeat(64),
+      middleName: 'И'.repeat(64), relation: 'Р'.repeat(64) });
+    const title = L.memChildTitle(long, NOW);
+    assert.ok(title.length <= 500, 'в normTitle 500');
+    const huge = mem({ relation: 'Р'.repeat(64) });
+    assert.ok(L.memChildTitle(huge, NOW).length <= 500);
+    assert.equal(L.fireChildTitle({ mem: huge, event: 'gift' }, NOW).length <= 500, true);
   });
 });
