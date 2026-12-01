@@ -204,21 +204,27 @@
      * списка — шапка ВНЕ скроллера (#planScroll), а не sticky в нём:
      * sticky в фикс-оверлее с -webkit-overflow-scrolling: touch на
      * старых Android/iOS прыгал при клавиатуре и во время drag'а. */
-    #planPage { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    #memorialPage, #planPage { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
       background: #fff; z-index: 44; overflow: hidden; }
-    #planPage.open { display: flex; flex-direction: column; }
-    #planHead { flex: none; width: 100%; box-sizing: border-box;
+    /* Порядок селекторов: плановый id в конце списка — статические
+     * регрессы v200 читают правило плана байт в байт. */
+    #memorialPage.open, #planPage.open { display: flex; flex-direction: column; }
+    #memorialHead, #planHead { flex: none; width: 100%; box-sizing: border-box;
       padding: 12px 14px 8px; background: #fff; }
-    #planHeadTop { display: flex; align-items: center; gap: 10px;
+    #planHeadTop, #memorialHeadTop { display: flex; align-items: center; gap: 10px;
       max-width: 720px; margin: 0 auto 8px; }
-    #planHeadTop h2 { font-size: 18px; margin: 0; flex: 1; min-width: 0;
+    #planHeadTop h2, #memorialHeadTop h2 { font-size: 18px; margin: 0; flex: 1; min-width: 0;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #planHeadTop button { flex: none; min-width: 52px; font-size: 18px; padding: 6px 12px;
       border: 1px solid #ddd; border-radius: 8px; background: #f7f7f7; }
-    #planHeadRow { display: flex; gap: 8px; max-width: 720px; margin: 0 auto; }
-    #planHeadRow button { flex: 1 1 0; min-width: 0; font-size: 16px; padding: 4px 8px;
+    #planHeadRow, #memorialHeadRow { display: flex; gap: 8px; max-width: 720px; margin: 0 auto; }
+    #planHeadRow button, #memorialHeadRow button { flex: 1 1 0; min-width: 0; font-size: 16px; padding: 4px 8px;
       border: 1px solid #ddd; border-radius: 8px; background: #f7f7f7; }
-    #planScroll { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+    /* «＋ Памятная дата» (FR-106) — текстовая среди эмодзи-кнопок:
+     * шире их (flex 3), без переноса, лишнее — многоточие. */
+    #memorialAddBtn { flex: 3 1 0; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; }
+    #planScroll, #memorialScroll { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
       -webkit-overflow-scrolling: touch; padding: 0 14px 60px; }
     #planForm { display: flex; flex-direction: column; gap: 8px;
       max-width: 720px; margin: 0 auto 12px; }
@@ -288,7 +294,7 @@
       padding: 6px 8px; border: 1px solid #ccc; border-radius: 8px;
       background: #fff; color: #333; text-align: center; }
     #planHourHint { font-size: 13px; color: #888; }
-    #planLines { display: flex; flex-direction: column; gap: 8px;
+    #planLines, #memorialLines { display: flex; flex-direction: column; gap: 8px;
       max-width: 720px; margin: 0 auto; }
     /* Метка даты плана — отдельный .planchip (не .durchip): длительность
      * план не показывает; текст всегда цел статичным отступом поля
@@ -318,15 +324,16 @@
     /* Плашка даты и времени: ДД.ММ.ГГГГ ЧЧ:ММ:СС, обновляется раз в
      * секунду. #clockBar — последний ребёнок sticky-шапки списка;
      * #planClockBar (v234) — последний ребёнок #planHead страницы
-     * планирования: шапка плана ВНЕ скроллера (#planScroll) и не
-     * двигается — плашка закреплена, вместе с прокруткой не едет. */
-    #clockBar, #planClockBar { font-size: 11px; line-height: 1.2; color: #999;
+     * планирования; #memorialClockBar (T-ANNIV-03a) — последний ребёнок
+     * #memorialHead страницы памятных дат: шапки ВНЕ скроллеров и не
+     * двигаются — плашка закреплена, вместе с прокруткой не едет. */
+    #clockBar, #planClockBar, #memorialClockBar { font-size: 11px; line-height: 1.2; color: #999;
       text-align: center; padding: 1px 0; background: #fff;
       border-bottom: 1px solid #f0f0f0; }
     /* Отрицательные поля снимают вертикальный паддинг контейнера:
-     * у шапки списка 10px снизу, у плана 8px. */
+     * у шапки списка 10px снизу, у плана и памятных дат 8px. */
     #clockBar { margin: 2px -14px -10px; }
-    #planClockBar { margin: 2px -14px -8px; }
+    #planClockBar, #memorialClockBar { margin: 2px -14px -8px; }
   </style>
 </head>
 <body>
@@ -345,7 +352,9 @@
       <button id="expandAllBtn" class="hbtn" title="Развернуть все группы" aria-label="Развернуть все группы">📂</button>
       <button id="undoBtn" class="hbtn" title="Отменить" aria-label="Отменить">↩</button>
       <button id="redoBtn" class="hbtn" title="Вернуть" aria-label="Вернуть">↪</button>
-      <button id="deleteDoneBtn" class="hbtn" title="Удалить выполненные" aria-label="Удалить выполненные">🗑</button>
+      <!-- 🗑 удалена (FR-106): «Удалить выполненные» живёт в ⚙ → Очистка.
+           На её месте — 🗓 (страница памятных дат). -->
+      <button id="memorialBtn" class="hbtn" title="Памятные даты" aria-label="Памятные даты">🗓</button>
     </div>
     <div id="clockBar" title="Дата и время устройства">--.--.---- --:--:--</div>
   </header>
@@ -450,6 +459,38 @@
          снизу), обновляется renderStatus вместе с #status. Внутри
          #planPage (z 44) — основной подвал уходит под страницу плана. -->
     <footer id="planStatus">Загрузка…</footer>
+  </div>
+
+  <!-- Страница памятных дат (T-ANNIV-03a, FR-106): каркас поверх списка
+        (кнопка 🗓 → pushState/popstate с якорем #memorial, как у 📅).
+        Панель: ← / 🔍 / ↩ / ↪ / ⓘ / «＋ Памятная дата» / ⚙ — порядок по
+        FR-106; строк и модалки здесь пока нет (T-ANNIV-03b/06), инлайн-
+        форм ввода нет (создание и правка — только модалкой, D7). -->
+  <div id="memorialPage">
+    <div id="memorialHead">
+      <div id="memorialHeadTop">
+        <h2>Памятные даты</h2>
+      </div>
+      <div id="memorialHeadRow">
+        <button id="memorialBack" title="Назад к списку" aria-label="Назад к списку">←</button>
+        <button id="memorialSearchBtn" title="Поиск по памятным датам" aria-label="Поиск по памятным датам">🔍</button>
+        <button id="memorialUndoBtn" title="Отменить" aria-label="Отменить">↩</button>
+        <button id="memorialRedoBtn" title="Вернуть" aria-label="Вернуть">↪</button>
+        <button id="memorialDiagBtn" title="Диагностика" aria-label="Диагностика">ⓘ</button>
+        <button id="memorialAddBtn" title="Памятная дата" aria-label="Памятная дата">＋ Памятная дата</button>
+        <button id="memorialSetBtn" title="Настройки планирования" aria-label="Настройки планирования">⚙</button>
+      </div>
+      <div id="memorialClockBar" title="Дата и время устройства">--.--.---- --:--:--</div>
+    </div>
+    <div id="memorialScroll">
+      <!-- Строки памятных дат — T-ANNIV-03b (рендер в #memorialLines). -->
+      <div id="memorialLines"></div>
+    </div>
+    <!-- Неподвижная строка статуса (FR-113): тот же <footer> и общий
+         селектор footer (fixed снизу), что и #status/#planStatus —
+         вне #memorialScroll, при прокрутке не едет; текст — renderStatus
+         по L.memStats. -->
+    <footer id="memorialStatus">Загрузка…</footer>
   </div>
 
     <footer id="status">Загрузка…</footer>

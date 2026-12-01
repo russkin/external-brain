@@ -780,7 +780,18 @@ function renderStatus() {
    * Головы разные (v251): у списка — задачи, у плана — планы; хвост
    * (синхр, действие, срок токена, ошибка) общий. */
   var ps = el('planStatus');
-  if ((!s && !ps) || !state) return;
+  /* Футер страницы памятных дат (FR-113, T-ANNIV-03a): строка
+   * счётчиков L.memStats — БЕЗ хвоста синка (только статистика записей). */
+  var ms = el('memorialStatus');
+  if ((!s && !ps && !ms) || !state) return;
+  if (ms) {
+    var mst = L.memStats(state.memorials);
+    ms.textContent = 'всего записей ' + mst.total +
+      ', дней рождений ' + mst.births +
+      ' (в т.ч. умерли ' + mst.birthsWithDeath +
+      '), смертей ' + mst.deathsWithoutBirth +
+      ' (без дат рождения)';
+  }
   var st = L.stats(state.tasks);
   var pst = L.planStats(state.tasks);
   var tail = ['синхр: ' + (C.getSyncInfo().status || '—')];

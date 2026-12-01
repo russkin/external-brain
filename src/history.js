@@ -314,6 +314,11 @@ function updateHistoryButtons() {
   var pu = document.getElementById('planUndoBtn'), pr = document.getElementById('planRedoBtn');
   if (pu) pu.disabled = !undoStack.length;
   if (pr) pr.disabled = !redoStack.length;
+  /* Кнопки шапки страницы памятных дат (FR-106) — третья пара той же
+   * общей истории: состояние единое, что у списка и плана. */
+  var mu = document.getElementById('memorialUndoBtn'), mr = document.getElementById('memorialRedoBtn');
+  if (mu) mu.disabled = !undoStack.length;
+  if (mr) mr.disabled = !redoStack.length;
 }
 
 function init(ctx) {
@@ -322,6 +327,8 @@ function init(ctx) {
   ctx.on('redoBtn', 'click', function () { doRedo(); });
   ctx.on('planUndoBtn', 'click', function () { doUndo(); });
   ctx.on('planRedoBtn', 'click', function () { doRedo(); });
+  ctx.on('memorialUndoBtn', 'click', function () { doUndo(); });
+  ctx.on('memorialRedoBtn', 'click', function () { doRedo(); });
 }
 
 var api = {

@@ -318,7 +318,10 @@ describe('логика вызывается с state.tasks', () => {
     assert.ok(html.includes('.tline[data-indent="1"]'), 'нет заливки уровней');
     assert.ok(html.includes('id="collapseAllBtn"'), 'нет кнопки свернуть всё');
     assert.ok(html.includes('id="expandAllBtn"'), 'нет кнопки развернуть всё');
-    assert.ok(html.includes('id="deleteDoneBtn"'), 'нет кнопки удалить выполненные');
+    /* 🗑 из шапки убрана (FR-106, T-ANNIV-03a): на её месте 🗓, «Удалить
+     * выполненные» осталось в ⚙ → Очистка (#clearDone). */
+    assert.ok(!html.includes('id="deleteDoneBtn"'), 'кнопка deleteDoneBtn осталась в шапке');
+    assert.ok(!appSrc.includes("on('deleteDoneBtn'"), 'подписка deleteDoneBtn осталась');
     assert.ok(appSrc.includes('toggleCollapse'), 'нет сворачивания по тапу');
     assert.ok(/function toggleCollapse\(id\)[\s\S]{0,800}e\.collapsed = bvCollapsed/.test(appSrc),
       'тап по точкам не пишет шаг истории — ↩ после разворота откатывает 📁 целиком');
@@ -2532,5 +2535,147 @@ describe('T-ANNIV-01: чтение слепков истории (FR-107/D4, р�
     } finally {
       global.document = savedDoc;
     }
+  });
+});
+
+describe('T-ANNIV-03a: каркас страницы памятных дат (FR-106, FR-113)', () => {
+  it('🗑 удалена из шапки: кнопки и подписки нет; #clearDone и askClearDone живы', () => {
+    assert.ok(!html.includes('id="deleteDoneBtn"'), 'кнопка deleteDoneBtn осталась в шапке');
+    assert.ok(!appSrc.includes("on('deleteDoneBtn'"), 'подписка deleteDoneBtn осталась');
+    assert.ok(html.includes('id="clearDone"'), 'пункт «Удалить выполненные» в ⚙ пропал');
+    assert.ok(appSrc.includes('function askClearDone()'), 'askClearDone удалена');
+    assert.ok(appSrc.includes("on('clearDone'"), 'подписка clearDone пропала');
+    assert.ok(html.includes('id="planBtn"'), 'кнопка 📅 пропала');
+  });
+
+  it('кнопка 🗓 в шапке: id, класс, title/aria-label «Памятные даты», подписка через on()', () => {
+    assert.ok(html.includes('🗓'), 'нет значка 🗓');
+    assert.ok(/id="memorialBtn"[^>]*class="hbtn"/.test(html), '🗓 не в стиле шапки');
+    assert.ok(/id="memorialBtn"[^>]*title="Памятные даты"/.test(html), 'нет title «Памятные даты»');
+    assert.ok(/id="memorialBtn"[^>]*aria-label="Памятные даты"/.test(html), 'нет aria-label');
+    var iH = html.indexOf('id="headActions"');
+    var iM = html.indexOf('id="memorialBtn"');
+    assert.ok(iH !== -1 && iM > iH && iM < html.indexOf('</header>'), '🗓 не в панели шапки');
+    assert.ok(appSrc.includes("on('memorialBtn', 'click'"), 'открытие не подписано через on()');
+  });
+
+  it('экран #memorialPage: панель по FR-106 (← 🔍 ↩ ↪ ⓘ ＋ ⚙), без инлайн-форм', () => {
+    assert.ok(html.includes('id="memorialPage"'), 'нет экрана памятных дат');
+    assert.ok(html.includes('#memorialPage.open'), 'скрытие не классом .open');
+    assert.ok(!/id="memorialPage"[^>]*style=/.test(html),
+      'инлайн display:none бьёт класс (панель откроется невидимкой)');
+    /* Порядок кнопок панели — как в FR-106. */
+    var rowStart = html.indexOf('id="memorialHeadRow"');
+    var row = html.slice(rowStart, html.indexOf('</div>', rowStart));
+    var order = ['memorialBack', 'memorialSearchBtn', 'memorialUndoBtn', 'memorialRedoBtn',
+      'memorialDiagBtn', 'memorialAddBtn', 'memorialSetBtn'];
+    var last = -1;
+    for (const id of order) {
+      var p = row.indexOf('id="' + id + '"');
+      assert.ok(p !== -1, 'нет ' + id + ' в панели');
+      assert.ok(p > last, id + ' не на своём месте в панели FR-106');
+      last = p;
+    }
+    assert.ok(row.includes('＋ Памятная дата'), 'нет кнопки «＋ Памятная дата»');
+    /* Инлайн-полей нет: создание и правка — только модалкой (D7). */
+    var pg = html.slice(html.indexOf('<div id="memorialPage">'), html.indexOf('<footer id="memorialStatus">'));
+    assert.ok(!/<input|<textarea/.test(pg), 'на странице есть поля ввода (FR-106: только модалка)');
+    /* Заглушка модалки подписана — кнопка не молчит зря (окно — 03b). */
+    assert.ok(appSrc.includes('function openMemorialModal()') &&
+      appSrc.includes("on('memorialAddBtn', 'click'"), '«＋ Памятная дата» не подписана');
+    /* ⚙ — общие настройки планов (целевая и час), ⓘ — диагностика. */
+    assert.ok(appSrc.includes("on('memorialSetBtn', 'click'"), '⚙ не подписана через on()');
+    assert.ok(diagSrc.includes("on('memorialDiagBtn'"), 'ⓘ не открывает диагностику');
+  });
+
+  it('структура: шапка вне скроллера, плашка под панелью, футер вне скроллера', () => {
+    var iPage = html.indexOf('<div id="memorialPage">');
+    var iHead = html.indexOf('id="memorialHead"');
+    var iBar = html.indexOf('id="memorialClockBar"');
+    var iScroll = html.indexOf('id="memorialScroll"');
+    var iLines = html.indexOf('id="memorialLines"');
+    var iPS = html.indexOf('id="memorialStatus"');
+    var iMain = html.indexOf('<footer id="status">');
+    assert.ok(iPage !== -1 && iHead > iPage && iBar > iHead && iBar < iScroll,
+      'плашка не в шапке или после скроллера (поедет при прокрутке)');
+    assert.ok(iScroll > iHead && iLines > iScroll && iPS > iLines && iPS < iMain,
+      'скроллер/список/футер не в этом порядке');
+    /* Плашка — последний ребёнок шапки (между панелью и скроллером). */
+    var headSlice = html.slice(html.indexOf('<div id="memorialHead">'), html.indexOf('<div id="memorialScroll">'));
+    assert.ok(headSlice.includes('id="memorialClockBar"'), 'плашка вне блока шапки');
+    /* Футер — прямой ребёнок страницы после скроллера (вне его). */
+    var open = '<div id="memorialLines"></div>';
+    var iFt = html.lastIndexOf('<footer id="memorialStatus">');
+    var seg = html.slice(html.indexOf(open) + open.length, iFt)
+      .replace(/<!--[\s\S]*?-->/g, '');
+    assert.ok(iFt !== -1 && iFt < iMain &&
+      (seg.match(/<\/div>/g) || []).length === 1 && !seg.includes('<footer'),
+      'memorialStatus не прямой ребёнок memorialPage после memorialScroll');
+    assert.ok(/<footer id="memorialStatus">[^<]+<\/footer>/.test(html),
+      'memorialStatus пуст или не footer');
+    /* Общий селектор footer обслуживает все три подвала. */
+    assert.ok(/\n\s*footer \{[^}]*position: fixed/.test(html), 'нет общего стиля footer');
+    assert.ok(!/#memorialStatus\s*\{/.test(html), 'memorialStatus переопределяет стиль footer');
+  });
+
+  it('навигация: pushState/popstate #memorial, ← через history.back', () => {
+    assert.ok(appSrc.includes("pushState({ page: 'memorial' }, '', '#memorial')"),
+      'открытие не через pushState #memorial');
+    assert.ok(appSrc.includes('function showMemorialPage') &&
+      appSrc.includes('function hideMemorialPage'), 'нет показа/скрытия страницы');
+    assert.ok(appSrc.includes("on('memorialBack'"), '← не подписана через on()');
+    assert.ok(/on\('memorialBack'[\s\S]{0,200}history\.back\(\)/.test(appSrc),
+      '← не идёт через history.back()');
+    assert.ok(appSrc.includes("if (pg === 'memorial') showMemorialPage();") &&
+      appSrc.includes('else hideMemorialPage();'),
+      'popstate не закрывает/открывает страницу по якорю #memorial');
+    assert.ok(appSrc.includes('memScrollY'), 'скролл основного списка не пинится');
+    /* Страницы не пересекаются: показ плана не оставляет памятные даты. */
+    assert.ok(/pg === 'plan'\) showPlanPage\(\);[\s\S]{0,400}hideMemorialPage\(\)/.test(appSrc),
+      'открытие плана не закрывает страницу памятных дат');
+  });
+
+  it('плашка даты: общий CSS с #planClockBar, tickClock обновляет', () => {
+    assert.ok(html.includes('#planClockBar, #memorialClockBar') ||
+      html.includes('#memorialClockBar, #planClockBar'),
+      'нет общего селектора плашек плана и памятных дат');
+    assert.ok(appSrc.includes("el('memorialClockBar')"), 'tickClock не обновляет плашку');
+  });
+
+  it('футер FR-113: строка L.memStats в #memorialStatus, нули всегда', () => {
+    assert.ok(logicSrc.includes('function memStats') && logicSrc.includes('memStats: memStats'),
+      'memStats не в logic/экспорте');
+    assert.ok(rendSrc.includes("var ms = el('memorialStatus')") &&
+      rendSrc.includes('ms.textContent ='),
+      'renderStatus не пишет в memorialStatus');
+    assert.ok(rendSrc.includes('L.memStats(state.memorials)'), 'renderStatus не зовёт memStats');
+    /* Все три сегмента на месте, нули печатаются (строка стабильна). */
+    for (const part of ['\'всего записей \'', '\', дней рождений \'',
+      '\' (в т.ч. умерли \'', '\'), смертей \'', '\' (без дат рождения)\'']) {
+      assert.ok(rendSrc.includes(part), 'в строке футера нет сегмента ' + part);
+    }
+    /* Хвост синка в футер памятных дат НЕ идёт (только статистика):
+     * блок memorialStatus целиком лежит ДО сборки tail. */
+    var iMs = rendSrc.indexOf("var ms = el('memorialStatus')");
+    var iSt = rendSrc.indexOf('var st = L.stats', iMs);
+    assert.ok(iMs !== -1 && iSt > iMs &&
+      !rendSrc.slice(iMs, iSt).includes('tail'),
+      'в memorialStatus ушёл общий хвост статуса');
+    /* Ошибки boot видны и на странице памятных дат. */
+    assert.ok(appSrc.includes("document.getElementById('memorialStatus')") &&
+      appSrc.includes("el('memorialStatus')"),
+      'ошибки boot не пишут в memorialStatus');
+  });
+
+  it('↩↪ страницы: общая история с списком и планом (history.js)', () => {
+    assert.ok(historySrc.includes("document.getElementById('memorialUndoBtn')") &&
+      historySrc.includes("document.getElementById('memorialRedoBtn')"),
+      'updateHistoryButtons не знает кнопки страницы');
+    assert.ok(historySrc.includes("ctx.on('memorialUndoBtn', 'click'") &&
+      historySrc.includes("ctx.on('memorialRedoBtn', 'click'"),
+      'кнопки ↩↪ не подписаны на doUndo/doRedo');
+    assert.ok(/mu\.disabled = !undoStack\.length/.test(historySrc) &&
+      /mr\.disabled = !redoStack\.length/.test(historySrc),
+      'состояние кнопок не то же, что у списка и плана');
   });
 });

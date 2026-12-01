@@ -43,6 +43,8 @@
       if (s) s.textContent = bootError;
       var ps = document.getElementById('planStatus');
       if (ps) ps.textContent = bootError;
+      var ms = document.getElementById('memorialStatus');
+      if (ms) ms.textContent = bootError;
     }
   });
 
@@ -1344,6 +1346,42 @@
     try { window.history.pushState({ page: 'plan' }, '', '#plan'); } catch (x) {}
   }
 
+  /* --- Страница памятных дат #memorialPage (T-ANNIV-03a, FR-106) ---
+   * Каркас: открытие/закрытие как у планов — pushState/popstate с
+   * якорем #memorial, «Назад» через history.back, скролл-пин основного
+   * списка. Строки, шильдики, поиск и модалка записи — T-ANNIV-03b/06. */
+  var memScrollY = 0;
+
+  function showMemorialPage() {
+    var pg = el('memorialPage');
+    if (!pg) return;
+    var gm = el('gearMenu');
+    if (gm) gm.classList.remove('open');
+    try { memScrollY = window.pageYOffset || 0; } catch (x) { memScrollY = 0; }
+    if (!pg.classList.contains('open')) pg.classList.add('open');
+    /* Футер FR-113 — свежий (счётчики memStats) без перерисовки списка. */
+    renderStatus();
+  }
+
+  function hideMemorialPage() {
+    var pg = el('memorialPage');
+    if (!pg || !pg.classList.contains('open')) return;
+    pg.classList.remove('open');
+    try { window.scrollTo(0, memScrollY); } catch (x) {}
+  }
+
+  function openMemorialPage() {
+    showMemorialPage();
+    try { window.history.pushState({ page: 'memorial' }, '', '#memorial'); } catch (x) {}
+  }
+
+  /* Модалка записи (FR-108, 11 контроллов) — T-ANNIV-03b: здесь только
+   * заглушка, чтобы кнопка «＋ Памятная дата» была подписана и не
+   * молчала зря. */
+  function openMemorialModal() {
+    /* TODO(T-ANNIV-03b): окно создания/правки записи (D7). */
+  }
+
   /* Черновик поля создания плана — запись на каждый input.
    * Рост — строковый схлоп-замер v226; v228 (грабль 53): автозамер
    * ПЕРЕД setItem — при полной квоте запись падала, поле замирало. */
@@ -1986,16 +2024,17 @@
     });
 
     /* Часы под шапкой: ДД.ММ.ГГГГ ЧЧ:ММ:СС локального времени, раз в
-     * секунду. Две плашки (v234): #clockBar — в шапке списка,
-     * #planClockBar — в шапке страницы планирования (вне её скроллера,
-     * при прокрутке не двигается). */
+     * секунду. Три плашки (v234 + T-ANNIV-03a): #clockBar — в шапке
+     * списка, #planClockBar — в шапке страницы планирования,
+     * #memorialClockBar — в шапке страницы памятных дат (вне их
+     * скроллеров, при прокрутке не двигаются). */
     function tickClock() {
       try {
         var d = new Date();
         function p(n) { return (n < 10 ? '0' : '') + n; }
         var s = p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' '
           + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-        var bars = [el('clockBar'), el('planClockBar')];
+        var bars = [el('clockBar'), el('planClockBar'), el('memorialClockBar')];
         for (var i = 0; i < bars.length; i++) if (bars[i]) bars[i].textContent = s;
       } catch (x) {}
     }
@@ -2044,6 +2083,17 @@
     on('planBack', 'click', function () {
       try { window.history.back(); } catch (x) { hidePlanPage(); }
     });
+    /* Страница памятных дат (FR-106): открытие по 🗓, закрытие по
+     * «Назад» (history.back) и системной кнопке (popstate ниже).
+     * 🔍 (поиск) — T-ANNIV-06, ⓘ — модуль диагностики, ⚙ — общие
+     * настройки планов (целевая и час), «＋ Памятная дата» — заглушка
+     * под модалку T-ANNIV-03b. */
+    on('memorialBtn', 'click', function () { openMemorialPage(); });
+    on('memorialBack', 'click', function () {
+      try { window.history.back(); } catch (x) { hideMemorialPage(); }
+    });
+    on('memorialAddBtn', 'click', function () { openMemorialModal(); });
+    on('memorialSetBtn', 'click', function () { askPlanSettings(); });
     on('planSearchBtn', 'click', function () { 
       if (window.EBSearch) window.EBSearch.openSearch(); 
     });
@@ -2131,9 +2181,13 @@
       var pg = (e && e.state && e.state.page) || '';
       if (pg === 'plan') showPlanPage();
       else hidePlanPage();
+      /* Системная «Назад» при открытой странице памятных дат (FR-106):
+       * якорь #memorial, как у #plan. Страницы не пересекаются — при
+       * плане показ memorial закрыт и наоборот. */
+      if (pg === 'memorial') showMemorialPage();
+      else hideMemorialPage();
     });
     on('clearDone', 'click', function () { askClearDone(); });
-    on('deleteDoneBtn', 'click', function () { askClearDone(); });
     on('purgeBtn', 'click', function () { askPurgeTombs(); });
     on('restoreBtn', 'click', function () {
       if (!state) return;
@@ -2334,6 +2388,8 @@
       if (s) s.textContent = bootError;
       var ps = el('planStatus');
       if (ps) ps.textContent = bootError;
+      var ms = el('memorialStatus');
+      if (ms) ms.textContent = bootError;
     });
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
