@@ -1,7 +1,9 @@
 /* sync.js — необязательная синхронизация через GitHub Contents API.
- * Файл состояния: data/state.json в ветке main: { updatedAt, tasks }.
- * Алгоритм: скачать общий файл, позадачно объединить с локальным
- * (mergeTasks: для каждой задачи побеждает свежая метка ts),
+ * Файл состояния: data/state.json в ветке main: { updatedAt, tasks,
+ * memorials } (FR-107/D1: memorials — второй массив памятных дат, у
+ * старого файла без ключа — читается как []). Алгоритм: скачать общий
+ * файл, объединить с локальным позадачно И позаписно (mergeTasks /
+ * mergeMemorials: для каждой записи побеждает свежая метка ts),
  * опубликовать объединённый результат. Токен хранится только
  * в настройках на устройстве, в репозиторий не попадает.
  * Методология (кэш/таймауты/ретраи) позаимствована из alex/purchases.
@@ -151,40 +153,61 @@
   }
 
   /* Одна попытка: скачать → объединить → опубликовать.
-   * При 409/422 (кто-то запушил между GET и PUT) пауза, перечитать и объединить заново. */
+   * При 409/422 (кто-то запушил между GET и PUT) пауза, перечитать и объединить заново.
+   * Статусы и пустота считаются по ОБОИМ массивам (FR-107/D2):
+   * localChanged/remoteChanged сравнивают объединение и с локальным,
+   * и с удалённым через tasksEqual И memorialsEqual — иначе правка
+   * только memorials давала бы in-sync без PUT. mergeDecision из
+   * этого пути НЕ вызывается (чистая функция-помощник, FR-65). */
   function attempt(state, repo, token, triesLeft) {
     return getRemote(repo, token).then(function (remote) {
+      var localMems = L.normalizeMemorials(state.memorials);
       if (!remote) {
-        if (L.isTasksEmpty(state.tasks)) {
+        /* 404: пустое состояние — по tasks И memorials (FR-107/D2):
+         * пустые задачи с непустыми памятными датами — не пусто. */
+        if (L.isTasksEmpty(state.tasks) && L.isMemorialsEmpty(localMems)) {
           return { status: 'in-sync', state: state };
         }
-        return putRemote(repo, token, { updatedAt: state.updatedAt, tasks: state.tasks }, null)
+        return putRemote(repo, token, {
+          updatedAt: state.updatedAt, tasks: state.tasks, memorials: localMems
+        }, null)
           .then(function () { return { status: 'pushed', state: state }; });
       }
       var remoteState = (remote.state && typeof remote.state === 'object') ? remote.state : {};
       var remoteTasks = L.normalizeTasks(remoteState.tasks);
-      /* Целостность (FR-105): снимок ДО merge — локальные задачи (ссылка
-       * не мутируется, mergeTasks собирает новый массив) и удалённый файл —
+      /* Ключ memorials у старого файла нет — это НЕ команда удалять
+       * локальные записи: mergeMemorials(local, []) возвращает local. */
+      var remoteMems = L.normalizeMemorials(remoteState.memorials);
+      /* Целостность (FR-105): снимок ДО merge — локальные массивы (ссылки
+       * не мутируются, merge собирает новые массивы) и удалённый файл —
        * для integritySyncCheck в endSync (только при pulled/merged). */
       var localBefore = state.tasks;
+      var localBeforeMems = localMems;
       var mergedTasks = L.mergeTasks(state.tasks, remoteTasks);
-      var localChanged = !L.tasksEqual(mergedTasks, state.tasks);
-      var remoteChanged = !L.tasksEqual(mergedTasks, remoteTasks);
+      var mergedMems = L.mergeMemorials(localMems, remoteMems);
+      var localChanged = !L.tasksEqual(mergedTasks, state.tasks) ||
+        !L.memorialsEqual(mergedMems, localMems);
+      var remoteChanged = !L.tasksEqual(mergedTasks, remoteTasks) ||
+        !L.memorialsEqual(mergedMems, remoteMems);
       if (localChanged) {
         state.tasks = mergedTasks;
+        state.memorials = mergedMems;
         state.updatedAt = Date.now();
       }
       if (!remoteChanged) {
         var resPull = { status: localChanged ? 'pulled' : 'in-sync', state: state, sha: remote.sha };
         if (localChanged) {
           resPull._remote = remoteTasks;
+          resPull._remoteMemorials = remoteMems;
           resPull._localBefore = localBefore;
+          resPull._localBeforeMemorials = localBeforeMems;
         }
         return resPull;
       }
       var payload = {
         updatedAt: Math.max(state.updatedAt, remoteState.updatedAt || 0, Date.now()),
-        tasks: mergedTasks
+        tasks: mergedTasks,
+        memorials: mergedMems
       };
       return putRemote(repo, token, payload, remote.sha)
         .then(function () {
@@ -192,7 +215,9 @@
           var resM = { status: localChanged ? 'merged' : 'pushed', state: state };
           if (localChanged) {
             resM._remote = remoteTasks;
+            resM._remoteMemorials = remoteMems;
             resM._localBefore = localBefore;
+            resM._localBeforeMemorials = localBeforeMems;
           }
           return resM;
         })

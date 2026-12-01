@@ -126,25 +126,38 @@ function counts() {
 }
 
 function snapTasks() {
-  if (!C) return '[]';
+  if (!C) return '{"tasks":[],"memorials":[]}';
   var state = C.getState();
-  try { return JSON.stringify(state.tasks); } catch (x) { return '[]'; }
+  /* Слепок — ОБА массива (FR-107/D4): правка только memorials тоже
+   * должна давать шаг истории и откатываться ↩. */
+  try {
+    return JSON.stringify({
+      tasks: state.tasks,
+      memorials: Array.isArray(state.memorials) ? state.memorials : []
+    });
+  } catch (x) { return '{"tasks":[],"memorials":[]}'; }
 }
 
-/* Полный слепок для истории: задачи + вид (карта сворачивания, флаг
- * секции). Без вида ↩ после 📁/📂 возвращал бы данные под чужое
- * сворачивание — строки прыгали как попало. */
+/* Полный слепок для истории: задачи + memorials (строка) + вид (карта
+ * сворачивания, флаг секции). Без вида ↩ после 📁/📂 возвращал бы данные
+ * под чужое сворачивание — строки прыгали как попало. */
 function snapFull() {
-  if (!C) return { tasks: '[]' };
+  if (!C) return { tasks: snapTasks(), collapsed: {}, doneHidden: false, memorials: '[]' };
   var vc = {};
   try {
     var cm = C.getCollapsed();
     for (var id in cm) if (cm[id]) vc[id] = true;
   } catch (x) {}
+  var memsJson = '[]';
+  try {
+    var st = C.getState();
+    memsJson = JSON.stringify(st && Array.isArray(st.memorials) ? st.memorials : []);
+  } catch (x) {}
   return {
     tasks: snapTasks(),
     collapsed: vc,
-    doneHidden: C.isDoneHidden()
+    doneHidden: C.isDoneHidden(),
+    memorials: memsJson
   };
 }
 
@@ -192,35 +205,70 @@ function applySnapshot(s, op) {
 
 function applySnapshotInner(s) {
   var state = C.getState();
+  /* Слепок бывает двух видов (FR-107/D4): новый — строка
+   * '{"tasks":…,"memorials":…}' (s.tasks; отдельная s.memorials —
+   * запасной источник), старый — чистый массив задач. */
   var tasksJson = (s && typeof s === 'object') ? s.tasks : s;
-  var now = Date.now(), snap = [];
-  try { snap = JSON.parse(tasksJson); } catch (x) { snap = []; }
-  if (!Array.isArray(snap)) snap = [];
+  var now = Date.now(), snap = [], mems = null;
+  try {
+    var parsed = JSON.parse(tasksJson);
+    if (Array.isArray(parsed)) {
+      snap = parsed;   /* старый слепок-массив: memorials не трогаем */
+    } else if (parsed && typeof parsed === 'object') {
+      snap = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+      mems = Array.isArray(parsed.memorials) ? parsed.memorials : [];
+    }
+  } catch (x) { snap = []; }
+  if (mems === null && s && typeof s === 'object' &&
+      typeof s.memorials === 'string') {
+    try {
+      var pm = JSON.parse(s.memorials);
+      if (Array.isArray(pm)) mems = pm;
+    } catch (x) {}
+  }
+  /* ОБЯЗАТЕЛЬНАЯ точка (FR-107/D4): !Array.isArray(snap) отбросил бы
+   * объект-слепок → ↩ увёл бы всё в tombstone. Сравнение — по обоим
+   * массивам отдельно: правка только memorials не должна переписывать
+   * ts задач (иначе следующий синк пушит весь список). */
   if (snapTasks() !== tasksJson) {
-    state.updatedAt = now;
-    var keep = {}, out = [], i, t, c;
-    for (i = 0; i < snap.length; i++) {
-      t = snap[i];
-      if (!t || !t.id) continue;
-      keep[t.id] = true;
-      c = C.L.normalizeTask(t);
-      if (!c) continue;
-      c.ts = now;
-      c.updatedAt = now;
-      out.push(c);
+    var tasksDiffer = JSON.stringify(snap) !== JSON.stringify(state.tasks);
+    var memsDiffer = mems !== null &&
+      JSON.stringify(Array.isArray(state.memorials) ? state.memorials : []) !==
+        JSON.stringify(mems);
+    if (tasksDiffer || memsDiffer) {
+      state.updatedAt = now;
+      if (tasksDiffer) {
+        var keep = {}, out = [], i, t, c;
+        for (i = 0; i < snap.length; i++) {
+          t = snap[i];
+          if (!t || !t.id) continue;
+          keep[t.id] = true;
+          c = C.L.normalizeTask(t);
+          if (!c) continue;
+          c.ts = now;
+          c.updatedAt = now;
+          out.push(c);
+        }
+        for (i = 0; i < state.tasks.length; i++) {
+          t = state.tasks[i];
+          if (!t || !t.id || keep[t.id] || t.deleted) continue;
+          c = C.L.normalizeTask(t);
+          if (!c) continue;
+          c.deleted = true;
+          c.ts = now;
+          c.updatedAt = now;
+          out.push(c);
+        }
+        state.tasks = out;
+      }
+      if (memsDiffer) {
+        /* Пропавшие записи хоронятся tombstone'ом, присутствующие
+         * получают свежие ts (bumpTs) — иначе слепок проиграл бы синку. */
+        state.memorials = C.L.restoreMemorialsWithTombstones(
+          state.memorials, mems, now, true);
+      }
+      C.save();
     }
-    for (i = 0; i < state.tasks.length; i++) {
-      t = state.tasks[i];
-      if (!t || !t.id || keep[t.id] || t.deleted) continue;
-      c = C.L.normalizeTask(t);
-      if (!c) continue;
-      c.deleted = true;
-      c.ts = now;
-      c.updatedAt = now;
-      out.push(c);
-    }
-    state.tasks = out;
-    C.save();
   }
   if (s && typeof s === 'object') {
     /* Вид восстанавливаем только если он есть в слепке: старые записи

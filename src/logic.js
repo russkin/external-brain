@@ -1281,10 +1281,14 @@ function isTasksEmpty(tasks) {
   return true;
 }
 
-/* Пустое состояние никогда не затирает непустое: 'pull' | 'push' | 'in-sync'. */
+/* Пустое состояние никогда не затирает непустое: 'pull' | 'push' | 'in-sync'.
+ * Пустота — по ОБОИМ массивам (FR-65/FR-107): пустые tasks с непустыми
+ * memorials — это непустое состояние. Из пути синка не вызывается. */
 function mergeDecision(localState, remoteState) {
-  var localEmpty = isTasksEmpty(localState.tasks);
-  var remoteEmpty = isTasksEmpty(remoteState.tasks);
+  var localEmpty = isTasksEmpty(localState.tasks) &&
+    isMemorialsEmpty(localState.memorials);
+  var remoteEmpty = isTasksEmpty(remoteState.tasks) &&
+    isMemorialsEmpty(remoteState.memorials);
   if (localEmpty && !remoteEmpty) return 'pull';
   if (!localEmpty && remoteEmpty) return 'push';
   var rTime = remoteState.updatedAt || 0;
@@ -1292,6 +1296,241 @@ function mergeDecision(localState, remoteState) {
   if (rTime > lTime) return 'pull';
   if (lTime > rTime) return 'push';
   return 'in-sync';
+}
+
+/* --- Памятные даты (FR-107): ОТДЕЛЬНЫЙ массив memorials ВНЕ tasks ---
+ * Форма записи: id, short, ФИО, даты (полная ДД.ММ.ГГГГ / месяца-числа
+ * ММ.ДД), relation, подарок (giftOn/giftDays только при включённом флаге),
+ * lastFired («✓ в этом году»), createdAt/updatedAt/ts, deleted (tombstone,
+ * минимальная форма — паттерн v171, файл не пухнет). */
+
+/* Обрезка строки поля: trim + лимит. */
+function normMemStr(s, max) {
+  return String(s == null ? '' : s).trim().slice(0, max);
+}
+
+/* Месяц/число 'ММ.ДД' (день рождения/смерти без года): месяц 1..12,
+ * день 1..31, битое — ''. Полная дата важнее (FR-108) — здесь не трогаем. */
+function normMonthDay(s) {
+  var v = String(s == null ? '' : s).trim();
+  var mm = /^(\d{2})\.(\d{2})$/.exec(v);
+  if (!mm) return '';
+  var mo = parseInt(mm[1], 10), d = parseInt(mm[2], 10);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return p(mo) + '.' + p(d);
+}
+
+/* Дней наперёд для подарка: 1..365, битое/пустое — 7 (FR-111). */
+function normGiftDays(v) {
+  var n = toInt(v, 7);
+  if (n < 1) n = 7;
+  if (n > 365) n = 365;
+  return n;
+}
+
+/* Нормализация записи памятной даты. Без id — null. Тomestone сводится
+ * к минимальной форме (старые версии чистят лишнее молча). */
+function normMemorial(m) {
+  if (!m || typeof m !== 'object') return null;
+  var id = String(m.id || '').slice(0, 64);
+  if (!id) return null;
+  var updatedAt = toInt(m.updatedAt, 0);
+  var ts = toInt(m.ts, updatedAt);
+  var createdAt = toInt(m.createdAt, 0);
+  if (m.deleted) {
+    return { id: id, deleted: true, ts: ts, updatedAt: updatedAt,
+      createdAt: createdAt };
+  }
+  var n = {
+    id: id,
+    short: normMemStr(m.short, 120),
+    lastName: normMemStr(m.lastName, 64),
+    firstName: normMemStr(m.firstName, 64),
+    middleName: normMemStr(m.middleName, 64),
+    birthDate: normPlanDate(m.birthDate),
+    birthDay: normMonthDay(m.birthDay),
+    relation: normMemStr(m.relation, 64),
+    deathDate: normPlanDate(m.deathDate),
+    deathDay: normMonthDay(m.deathDay),
+    lastFired: toInt(m.lastFired, 0),
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    ts: ts,
+    deleted: false
+  };
+  /* giftOn/giftDays пишутся только при включённом флаге (FR-107). */
+  if (m.giftOn) {
+    n.giftOn = true;
+    n.giftDays = normGiftDays(m.giftDays);
+  }
+  return n;
+}
+
+/* Любой вход -> массив нормализованных записей с id, порядок как у задач. */
+function normalizeMemorials(list) {
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var n = normMemorial(list[i]);
+    if (!n || seen[n.id]) continue;
+    seen[n.id] = true;
+    out.push(n);
+  }
+  out.sort(function (a, b) {
+    var ca = a.createdAt || 0, cb = b.createdAt || 0;
+    if (ca !== cb) return ca - cb;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+  });
+  return out;
+}
+
+function cloneMemorial(m) {
+  if (m.deleted) {
+    return { id: m.id, deleted: true, ts: m.ts || 0,
+      updatedAt: toInt(m.updatedAt, 0), createdAt: toInt(m.createdAt, 0) };
+  }
+  var c = {
+    id: m.id, short: m.short, lastName: m.lastName, firstName: m.firstName,
+    middleName: m.middleName, birthDate: m.birthDate, birthDay: m.birthDay,
+    relation: m.relation, deathDate: m.deathDate, deathDay: m.deathDay,
+    lastFired: toInt(m.lastFired, 0),
+    createdAt: m.createdAt, updatedAt: m.updatedAt, ts: m.ts || 0,
+    deleted: false
+  };
+  if (m.giftOn) {
+    c.giftOn = true;
+    c.giftDays = normGiftDays(m.giftDays);
+  }
+  return c;
+}
+
+/* Для каждой записи побеждает свежая ts; при равных — локальная. */
+function mergeMemorial(local, remote) {
+  var lt = local.ts || 0;
+  var rt = remote.ts || 0;
+  if (rt > lt) return cloneMemorial(remote);
+  return cloneMemorial(local);
+}
+
+function mergeMemorials(localMems, remoteMems) {
+  var a = normalizeMemorials(localMems);
+  var b = normalizeMemorials(remoteMems);
+  var map = {};
+  var i, m;
+  for (i = 0; i < a.length; i++) { m = a[i]; map[m.id] = { local: m, remote: null }; }
+  for (i = 0; i < b.length; i++) {
+    m = b[i];
+    if (map[m.id]) map[m.id].remote = m;
+    else map[m.id] = { local: null, remote: m };
+  }
+  var out = [];
+  var ids = Object.keys(map).sort();
+  for (i = 0; i < ids.length; i++) {
+    var e = map[ids[i]];
+    if (e.local && e.remote) out.push(mergeMemorial(e.local, e.remote));
+    else out.push(cloneMemorial(e.local || e.remote));
+  }
+  out.sort(function (x, y) {
+    var cx = x.createdAt || 0, cy = y.createdAt || 0;
+    if (cx !== cy) return cx - cy;
+    return x.id < y.id ? -1 : (x.id > y.id ? 1 : 0);
+  });
+  return out;
+}
+
+function memorialsEqual(a, b) {
+  return JSON.stringify(normalizeMemorials(a)) ===
+    JSON.stringify(normalizeMemorials(b));
+}
+
+function isMemorialsEmpty(list) {
+  var n = normalizeMemorials(list);
+  for (var i = 0; i < n.length; i++) {
+    if (!n[i].deleted) return false;
+  }
+  return true;
+}
+
+/* Восстановление из копии/слепка: пропавшие живые записи хоронятся
+ * tombstone'ом со свежей меткой — иначе union-синк воскресит их (та же
+ * яма, что v113 у задач). Присутствующие едут нормализованными.
+ * bumpTs (откат ↩): все записи из слепка получают свежие ts/updatedAt —
+ * иначе слепок со старой меткой проиграл бы следующему синку. */
+function restoreMemorialsWithTombstones(currentMems, incomingMems, nowMs, bumpTs) {
+  var now = toInt(nowMs, Date.now());
+  var out = normalizeMemorials(incomingMems);
+  var have = {}, i;
+  for (i = 0; i < out.length; i++) have[out[i].id] = true;
+  if (bumpTs) {
+    for (i = 0; i < out.length; i++) {
+      out[i].ts = now;
+      out[i].updatedAt = now;
+    }
+  }
+  var cur = Array.isArray(currentMems) ? currentMems : [];
+  for (i = 0; i < cur.length; i++) {
+    var m = cur[i];
+    if (!m || !m.id || have[m.id]) continue;
+    var nm = normMemorial(m);
+    if (!nm) continue;
+    /* Уже похороненные — несём могилу дальше (память об удалении). */
+    if (nm.deleted) { out.push(nm); continue; }
+    out.push({ id: nm.id, deleted: true, ts: now, updatedAt: now,
+      createdAt: nm.createdAt });
+  }
+  return out;
+}
+
+/* Создать запись в массиве (как createTask): поля из формы (FR-108),
+ * нормализация — normMemorial. Возвращает запись или null. */
+function createMemorial(memorials, fields, nowMs) {
+  fields = fields || {};
+  var now = toInt(nowMs, Date.now());
+  var raw = {
+    id: fields.id ? String(fields.id) : makeId(now),
+    short: fields.short,
+    lastName: fields.lastName,
+    firstName: fields.firstName,
+    middleName: fields.middleName,
+    birthDate: fields.birthDate,
+    birthDay: fields.birthDay,
+    relation: fields.relation,
+    deathDate: fields.deathDate,
+    deathDay: fields.deathDay,
+    giftOn: !!fields.giftOn,
+    giftDays: fields.giftDays,
+    lastFired: toInt(fields.lastFired, 0),
+    createdAt: now,
+    updatedAt: now,
+    ts: now,
+    deleted: false
+  };
+  var m = normMemorial(raw);
+  if (!m) return null;
+  if (Array.isArray(memorials)) memorials.push(m);
+  return m;
+}
+
+/* Запись памятной даты? (в белом списке задач таких полей нет —
+ * normalizeTask их вычищает). */
+function isMemorialRec(t) {
+  return !!(t && (t.lastName !== undefined || t.firstName !== undefined ||
+    t.middleName !== undefined || t.short !== undefined ||
+    t.relation !== undefined || t.birthDate !== undefined ||
+    t.birthDay !== undefined || t.deathDate !== undefined ||
+    t.deathDay !== undefined || t.giftOn !== undefined ||
+    t.lastFired !== undefined));
+}
+
+/* Статус записи для целостности: tomb / memorial-fired (lastFired ≠ 0 —
+ * «✓ в этом году») / memorial. Источника memorial-done НЕТ (FR-107/D5):
+ * операции выполнения у памятных дат не бывает. */
+function memorialStatusOf(m) {
+  if (!m || !m.id) return '';
+  if (m.deleted) return 'tomb';
+  return toInt(m.lastFired, 0) !== 0 ? 'memorial-fired' : 'memorial';
 }
 
 /* --- Целостность данных (FR-105) ---
@@ -1326,6 +1565,8 @@ function integrityCounts(tasks) {
 
 function integrityStatusOf(t) {
   if (!t || !t.id) return '';
+  /* Запись памятной даты (FR-107/D5): свои статусы, не «план…». */
+  if (isMemorialRec(t)) return memorialStatusOf(t);
   if (t.deleted) return 'tomb';
   var planned = normPlanDate(t.planDate) !== '';
   var doneShown = planDoneShown(t);
@@ -1334,8 +1575,9 @@ function integrityStatusOf(t) {
 }
 
 /* Слепок: counts + byId (id → статус) + titles (id → короткий текст).
- * Набор id включает могилы. titles — для окна тревоги (память сессии). */
-function integritySnapshot(tasks) {
+ * Набор id включает могилы. Памятные даты — под префиксом m: (id записи
+ * и задачи могут совпасть). titles — для окна тревоги (память сессии). */
+function integritySnapshot(tasks, memorials) {
   var byId = {};
   var titles = {};
   if (Array.isArray(tasks)) {
@@ -1344,6 +1586,20 @@ function integritySnapshot(tasks) {
       if (t && t.id) {
         byId[t.id] = integrityStatusOf(t);
         titles[t.id] = String(t.title == null ? '' : t.title).replace(/\s+/g, ' ').slice(0, 60);
+      }
+    }
+  }
+  if (Array.isArray(memorials)) {
+    for (var j = 0; j < memorials.length; j++) {
+      var m = memorials[j];
+      if (m && m.id) {
+        var mid = 'm:' + m.id;
+        byId[mid] = memorialStatusOf(m);
+        var nm = [m.lastName, m.firstName, m.middleName].filter(function (x) {
+          return x;
+        }).join(' ');
+        if (!nm) nm = String(m.short == null ? '' : m.short);
+        titles[mid] = nm.replace(/\s+/g, ' ').slice(0, 60);
       }
     }
   }
@@ -1370,6 +1626,8 @@ function integrityStatusLabel(st) {
     case 'plan': return 'план';
     case 'plan-fired': return 'план сработал';
     case 'plan-done': return 'план выполнен';
+    case 'memorial': return 'памятная дата';
+    case 'memorial-fired': return 'памятная дата сработала';
     case '': case '—': return 'нет';
     default: return String(st);
   }
@@ -1579,6 +1837,10 @@ function integrityCheckRaw(before, after, op) {
       a = after.byId[id];
       if (b === a) continue;
       if (b === 'tomb' || a === 'tomb') { planBad.push(id); continue; }
+      /* Срабатывание (FR-111): памятная дата могла стать memorial-fired. */
+      var bMem = b === 'memorial' || b === 'memorial-fired';
+      var aMem = a === 'memorial' || a === 'memorial-fired';
+      if (bMem && aMem) continue;
       /* План мог стать plan-fired/plan-done; живая задача — не трогаем. */
       var bPlanned = b === 'plan' || b === 'plan-fired' || b === 'plan-done';
       var aPlanned = a === 'plan' || a === 'plan-fired' || a === 'plan-done';
@@ -1616,6 +1878,58 @@ function integrityCheckRaw(before, after, op) {
     return null;
   }
 
+  /* Памятные даты (FR-107/D5): СВОИ op и allowed-переходы — не
+   * подстановка 'plan'. Задачи в этих операциях не меняются вовсе. */
+  if (operation === 'memorial-create' || operation === 'memorial-edit' ||
+      operation === 'memorial-delete') {
+    var memBad = [];
+    var mToTomb = [];
+    for (i = 0; i < ids.length; i++) {
+      id = ids[i];
+      b = before.byId[id];
+      a = after.byId[id];
+      if (b === a) continue;
+      if (id.indexOf('m:') !== 0) { memBad.push(id); continue; }
+      var mbT = b === 'tomb';
+      var maT = a === 'tomb';
+      if (operation === 'memorial-delete') {
+        /* Цель: любая запись → tomb; воскрешение/прочие смены — тревога.
+         * Больше одной записи — как у задач (logic.js:1764, op delete):
+         * удаление по одной, пачкой — баг или чужая запись. */
+        if (!mbT && maT) mToTomb.push(id);
+        else memBad.push(id);
+      } else {
+        /* create — только addition; edit — статусы не двигаются
+         * (lastFired меняет op 'plan' при срабатывании). */
+        memBad.push(id);
+      }
+    }
+    var mExtra = Object.keys(after.byId);
+    var memAdded = [];
+    for (i = 0; i < mExtra.length; i++) {
+      if (before.byId[mExtra[i]] !== undefined) continue;
+      if (operation !== 'memorial-create' || mExtra[i].indexOf('m:') !== 0) {
+        memAdded.push(mExtra[i]);
+      }
+    }
+    if (memBad.length) {
+      return integrityBad(operation === 'memorial-delete'
+        ? 'Удаление памятной даты изменило чужие записи'
+        : (operation === 'memorial-create'
+          ? 'Создание памятной даты изменило существующие записи'
+          : 'Правка памятной даты неожиданно изменила статус'), memBad);
+    }
+    if (operation === 'memorial-delete' && mToTomb.length > 1) {
+      return integrityBad('После удаления пропало записей: ' + mToTomb.length,
+        mToTomb);
+    }
+    if (memAdded.length) {
+      return integrityBad('Неожиданное появление записей: ' + memAdded.length,
+        memAdded);
+    }
+    return null;
+  }
+
   /* create / edit / неизвестный: статусы существующих не меняются;
    * additions — только у create (edit не добавляет). */
   var allowAdd = operation === 'create';
@@ -1643,13 +1957,17 @@ function integrityCheckRaw(before, after, op) {
 }
 
 /* Синк (Q1-Б): изменение deleted/status легально только по LWW — у remote
- * свежее ts. Исчезновение id — всегда тревога. localBefore — массив до merge. */
-function integritySyncCheck(beforeSnap, afterSnap, remoteTasks, localBefore) {
-  var bad = integritySyncCheckRaw(beforeSnap, afterSnap, remoteTasks, localBefore);
+ * свежее ts. Исчезновение id — всегда тревога. localBefore — массивы до
+ * merge; memorials идут отдельными массивами (ключи в картах — m:<id>). */
+function integritySyncCheck(beforeSnap, afterSnap, remoteTasks, localBefore,
+    remoteMemorials, localBeforeMemorials) {
+  var bad = integritySyncCheckRaw(beforeSnap, afterSnap, remoteTasks, localBefore,
+    remoteMemorials, localBeforeMemorials);
   return bad ? integrityWithDetails(bad, beforeSnap, afterSnap) : null;
 }
 
-function integritySyncCheckRaw(beforeSnap, afterSnap, remoteTasks, localBefore) {
+function integritySyncCheckRaw(beforeSnap, afterSnap, remoteTasks, localBefore,
+    remoteMemorials, localBeforeMemorials) {
   if (!beforeSnap || !afterSnap || !beforeSnap.byId || !afterSnap.byId) return null;
   var remoteById = {};
   if (Array.isArray(remoteTasks)) {
@@ -1658,11 +1976,23 @@ function integritySyncCheckRaw(beforeSnap, afterSnap, remoteTasks, localBefore) 
       if (rt && rt.id) remoteById[rt.id] = rt;
     }
   }
+  if (Array.isArray(remoteMemorials)) {
+    for (var rm = 0; rm < remoteMemorials.length; rm++) {
+      var rmem = remoteMemorials[rm];
+      if (rmem && rmem.id) remoteById['m:' + rmem.id] = rmem;
+    }
+  }
   var localById = {};
   if (Array.isArray(localBefore)) {
     for (var l = 0; l < localBefore.length; l++) {
       var lt = localBefore[l];
       if (lt && lt.id) localById[lt.id] = lt;
+    }
+  }
+  if (Array.isArray(localBeforeMemorials)) {
+    for (var lm = 0; lm < localBeforeMemorials.length; lm++) {
+      var lmem = localBeforeMemorials[lm];
+      if (lmem && lmem.id) localById['m:' + lmem.id] = lmem;
     }
   }
   var ids = Object.keys(beforeSnap.byId);
@@ -1749,10 +2079,21 @@ var api = {
   normalizeTasks: normalizeTasks,
   cloneTask: cloneTask,
   restoreWithTombstones: restoreWithTombstones,
+  normMemorial: normMemorial,
+  normalizeMemorials: normalizeMemorials,
+  cloneMemorial: cloneMemorial,
+  restoreMemorialsWithTombstones: restoreMemorialsWithTombstones,
+  createMemorial: createMemorial,
+  memorialStatusOf: memorialStatusOf,
+  integrityStatusOf: integrityStatusOf,
   mergeTask: mergeTask,
   mergeTasks: mergeTasks,
+  mergeMemorial: mergeMemorial,
+  mergeMemorials: mergeMemorials,
   tasksEqual: tasksEqual,
+  memorialsEqual: memorialsEqual,
   isTasksEmpty: isTasksEmpty,
+  isMemorialsEmpty: isMemorialsEmpty,
   mergeDecision: mergeDecision,
   integrityCounts: integrityCounts,
   integritySnapshot: integritySnapshot,

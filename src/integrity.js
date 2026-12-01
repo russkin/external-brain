@@ -38,9 +38,12 @@ function L() {
   return (C && C.L) || (typeof window !== 'undefined' ? window.EBLogic : null);
 }
 
+/* Оба массива состояния для слепка (FR-107/D5): задачи И памятные даты —
+ * только st.tasks дал бы слепок без m:-записей (их правки целостность
+ * не видела бы). */
 function tasksNow() {
   var st = C && C.getState ? C.getState() : null;
-  return st ? st.tasks : null;
+  return st ? { tasks: st.tasks, memorials: st.memorials } : null;
 }
 
 /* Начало операции: слепок в память. Вложенные begin игнорируют (держит
@@ -49,10 +52,11 @@ function begin(op) {
   depth++;
   if (depth !== 1) return;
   var LB = L();
-  var tasks = tasksNow();
-  if (!LB || !tasks || !LB.integritySnapshot) { pendingSnap = null; return; }
+  var arr = tasksNow();
+  if (!LB || !arr || !LB.integritySnapshot) { pendingSnap = null; return; }
   try {
-    pendingSnap = { snap: LB.integritySnapshot(tasks), op: String(op || 'edit'), at: now() };
+    pendingSnap = { snap: LB.integritySnapshot(arr.tasks, arr.memorials),
+      op: String(op || 'edit'), at: now() };
   } catch (x) { pendingSnap = null; }
 }
 
@@ -66,17 +70,17 @@ function end(op) {
   if (!p) return;
   if (op) p.op = String(op);
   var LB = L();
-  var tasks = tasksNow();
-  if (!LB || !tasks || !LB.integrityCheck) return;
+  var arr = tasksNow();
+  if (!LB || !arr || !LB.integrityCheck) return;
   var after;
-  try { after = LB.integritySnapshot(tasks); } catch (x) { return; }
+  try { after = LB.integritySnapshot(arr.tasks, arr.memorials); } catch (x) { return; }
   var bad = null;
   try { bad = LB.integrityCheck(p.snap, after, p.op); } catch (x) { return; }
   if (bad) note(bad, p.op);
 }
 
 /* Синк: слепок до merge уже снят (begin('sync') в doSync), remote и
- * localBefore приходят из res. */
+ * localBefore (оба массива) приходят из res. */
 function endSync(res) {
   if (depth > 0) depth--;
   if (depth !== 0) return;
@@ -84,15 +88,18 @@ function endSync(res) {
   pendingSnap = null;
   if (!p) return;
   var LB = L();
-  var tasks = tasksNow();
-  if (!LB || !tasks || !LB.integritySyncCheck) return;
+  var arr = tasksNow();
+  if (!LB || !arr || !LB.integritySyncCheck) return;
   var after;
-  try { after = LB.integritySnapshot(tasks); } catch (x) { return; }
+  try { after = LB.integritySnapshot(arr.tasks, arr.memorials); } catch (x) { return; }
   var remote = res && res._remote;
   var localBefore = res && res._localBefore;
   if (!remote || !localBefore) return; /* in-sync/push без merge — нечего ловить */
   var bad = null;
-  try { bad = LB.integritySyncCheck(p.snap, after, remote, localBefore); } catch (x) { return; }
+  try {
+    bad = LB.integritySyncCheck(p.snap, after, remote, localBefore,
+      res._remoteMemorials, res._localBeforeMemorials);
+  } catch (x) { return; }
   if (bad) note(bad, 'sync');
 }
 

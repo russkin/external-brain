@@ -58,12 +58,14 @@
     } catch (e) { return null; }
   }
   function pinWrite(state, by, ver) {
-    /* В копию уходят ТОЛЬКО задачи: настройки и токен здесь не хранятся —
-     * восстановлению подлежат задачи, второй копии ключа быть не должно. */
+    /* В копию уходят ТОЛЬКО данные (задачи + памятные даты, FR-107/D3):
+     * настройки и токен здесь не хранятся — восстановлению подлежат
+     * массивы, второй копии ключа быть не должно. */
     try {
       localStorage.setItem(PIN_KEY, JSON.stringify({
         savedAt: Date.now(), by: by || 'manual', version: ver || '',
-        state: { tasks: (state && Array.isArray(state.tasks)) ? state.tasks : [] }
+        state: { tasks: (state && Array.isArray(state.tasks)) ? state.tasks : [],
+          memorials: (state && Array.isArray(state.memorials)) ? state.memorials : [] }
       }));
       return true;
     } catch (e) { return false; }
@@ -154,6 +156,7 @@
   function defaultState() {
     return {
       tasks: window.EBLogic.blankTasks(),
+      memorials: [],
       settings: { repo: 'russkin/external-brain', token: '' },
       updatedAt: Date.now()
     };
@@ -165,6 +168,13 @@
       state.tasks = window.EBLogic.blankTasks();
     } else {
       state.tasks = window.EBLogic.normalizeTasks(state.tasks);
+    }
+    /* Памятные даты (FR-107): отдельный массив; старый файл без ключа
+     * или мусор → []. Нормализация — как у задач (merge чистые данные). */
+    if (!Array.isArray(state.memorials)) {
+      state.memorials = [];
+    } else {
+      state.memorials = window.EBLogic.normalizeMemorials(state.memorials);
     }
     if (!state.settings) state.settings = { repo: 'russkin/external-brain', token: '' };
     if (!state.settings.repo) state.settings.repo = 'russkin/external-brain';

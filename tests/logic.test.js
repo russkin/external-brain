@@ -1708,3 +1708,338 @@ describe('целостность (FR-105)', () => {
     assert.equal(L.integritySyncCheck(before, after, remote, local), null);
   });
 });
+
+describe('памятные даты: модель и слияние (FR-107)', () => {
+  function mem(patch) {
+    return Object.assign({
+      id: 'm1', short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: '', birthDate: '25.12.1959', birthDay: '', relation: '',
+      deathDate: '', deathDay: '', lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+
+  it('mergeMemorials: свежая ts побеждает, при равных — локальная', () => {
+    const l = [mem({ ts: 100, firstName: 'Лок' })];
+    const r = [mem({ ts: 200, firstName: 'Удал' })];
+    assert.equal(L.mergeMemorials(l, r)[0].firstName, 'Удал');
+    assert.equal(L.mergeMemorials(r, l)[0].firstName, 'Удал');
+    const e = [mem({ ts: 100, firstName: 'Лок' })];
+    const q = [mem({ ts: 100, firstName: 'Прав' })];
+    assert.equal(L.mergeMemorials(e, q)[0].firstName, 'Лок', 'равные ts — локальная');
+    /* cloneMemorial не теряет поля (паттерн FR-66): подарок и lastFired. */
+    const g = [mem({ ts: 300, giftOn: true, giftDays: 14, lastFired: 9 })];
+    const bare = [mem({ ts: 100 })];
+    const mg = L.mergeMemorials(bare, g)[0];
+    assert.equal(mg.giftOn, true, 'победа remote несла giftOn');
+    assert.equal(mg.giftDays, 14, 'победа remote несла giftDays');
+    assert.equal(mg.lastFired, 9, 'победа remote несла lastFired');
+  });
+
+  it('mergeMemorials: объединяет наборы, tombstone не воскресает', () => {
+    const a = [mem({ id: 'x', createdAt: 1, ts: 100 })];
+    const b = [mem({ id: 'y', createdAt: 2, ts: 100 })];
+    const m = L.mergeMemorials(a, b);
+    assert.equal(m.length, 2, 'union: обе записи');
+    /* Свежая могила побеждает живую; старая — проигрывает. */
+    const live = [mem({ id: 'z', ts: 100 })];
+    const dead = [mem({ id: 'z', ts: 200, deleted: true })];
+    assert.equal(L.mergeMemorials(live, dead)[0].deleted, true);
+    assert.equal(L.mergeMemorials(dead, live)[0].deleted, true);
+    const oldDead = [mem({ id: 'z', ts: 50, deleted: true })];
+    assert.equal(L.mergeMemorials(live, oldDead)[0].deleted, false,
+      'старая могила живую не убивает');
+    /* Удалённая запись — минимальная форма (файл не пухнет). */
+    const t = L.mergeMemorials([], dead)[0];
+    assert.deepEqual(Object.keys(t).sort(),
+      ['createdAt', 'deleted', 'id', 'ts', 'updatedAt'].sort(),
+      'tombstone свёрнут к минимуму');
+  });
+
+  it('normMemorial: лимиты, даты, подарок, могила', () => {
+    const n = L.normMemorial({
+      id: 'x', short: 's'.repeat(200), lastName: 'l'.repeat(100),
+      firstName: 'f'.repeat(100), middleName: 'm'.repeat(100),
+      relation: 'r'.repeat(100),
+      birthDate: '31.02.2000', birthDay: '13.45',
+      deathDate: '29.02.2024', deathDay: '02.29',
+      giftOn: true, giftDays: 999, createdAt: 1, updatedAt: 1, ts: 1
+    });
+    assert.equal(n.short.length, 120, 'short ≤120');
+    assert.equal(n.lastName.length, 64, 'lastName ≤64');
+    assert.equal(n.firstName.length, 64, 'firstName ≤64');
+    assert.equal(n.middleName.length, 64, 'middleName ≤64');
+    assert.equal(n.relation.length, 64, 'relation ≤64');
+    assert.equal(n.birthDate, '', '31.02 — битая дата');
+    assert.equal(n.birthDay, '', '13.45 — битый месяц/число');
+    assert.equal(n.deathDate, '29.02.2024', 'високосный — ок');
+    assert.equal(n.deathDay, '02.29', 'ММ.ДД валиден');
+    assert.equal(n.giftDays, 365, 'giftDays ≤365');
+    assert.equal(L.normMemorial({ id: 'y', giftOn: true, giftDays: 0 }).giftDays, 7,
+      'пустой giftDays → 7');
+    assert.equal('giftDays' in L.normMemorial({ id: 'y' }), false,
+      'без giftOn giftDays не пишется');
+    assert.equal('giftOn' in L.normMemorial({ id: 'y' }), false,
+      'выключенный подарок не пишется');
+    assert.equal(L.normMemorial({}), null, 'без id — null');
+    const tomb = L.normMemorial({ id: 'z', deleted: true, lastName: 'X', ts: 5 });
+    assert.deepEqual(Object.keys(tomb).sort(),
+      ['createdAt', 'deleted', 'id', 'ts', 'updatedAt'].sort(),
+      'могила — минимальная форма');
+  });
+
+  it('memorialsEqual / isMemorialsEmpty / createMemorial', () => {
+    const a = [mem()];
+    const b = [mem()];
+    assert.equal(L.memorialsEqual(a, b), true);
+    assert.equal(L.memorialsEqual(a, [mem({ ts: 2 })]), false);
+    assert.equal(L.memorialsEqual(a, []), false);
+    assert.equal(L.isMemorialsEmpty(undefined), true, 'нет массива — пусто');
+    assert.equal(L.isMemorialsEmpty([]), true);
+    assert.equal(L.isMemorialsEmpty([mem({ deleted: true })]), true,
+      'одни могилы — пусто');
+    assert.equal(L.isMemorialsEmpty(a), false);
+    const arr = [];
+    const m = L.createMemorial(arr, { lastName: 'Пётр', firstName: 'П', birthDate: '01.01.2000' }, 500);
+    assert.equal(arr.length, 1, 'запись добавлена в массив');
+    assert.equal(m.ts, 500, 'ts = now');
+    assert.equal(m.lastName, 'Пётр');
+    assert.equal(L.createMemorial(arr, { id: 'x' }, 600).id, 'x',
+      'свой id берётся как есть');
+    assert.equal(L.normMemorial(null), null, 'null не превращается в запись');
+  });
+
+  it('restoreMemorialsWithTombstones: пропавшие в могилу, bumpTs для отката', () => {
+    const keep = mem({ id: 'k', ts: 100 });
+    const gone = mem({ id: 'g', ts: 100 });
+    const out = L.restoreMemorialsWithTombstones([keep, gone], [keep], 900);
+    assert.equal(out.length, 2, 'обе: копия + могила пропавшей');
+    const g = out.find(x => x.id === 'g');
+    assert.equal(g.deleted, true, 'пропавшая ушла в tombstone');
+    assert.equal(g.ts, 900, 'свежая метка — синк не воскресит');
+    const k = out.find(x => x.id === 'k');
+    assert.equal(k.deleted, false, 'присутствующая жива');
+    assert.equal(k.ts, 100, 'без bumpTs метка не трогается (восстановление копии)');
+    /* Откат ↩: bumpTs=true — все записи из слепка со свежими метками. */
+    const undo = L.restoreMemorialsWithTombstones([keep, gone], [keep], 900, true);
+    assert.equal(undo.find(x => x.id === 'k').ts, 900, 'bumpTs поднял метку');
+    /* Старая копия без memorials (undefined) — все текущие в могилу. */
+    const all = L.restoreMemorialsWithTombstones([keep], undefined, 900);
+    assert.equal(all.filter(x => x.deleted).length, 1);
+    /* Свежая могила в копии не воскресает уже удалённую. */
+    const dead = mem({ id: 'd', ts: 50, deleted: true });
+    const res = L.restoreMemorialsWithTombstones([dead], [dead], 900);
+    assert.equal(res[0].deleted, true, 'могила осталась могилой');
+  });
+
+  it('planTasks/planStats: памятные даты в tasks не попадают (регресс)', () => {
+    /* Запись с полями памятной даты, затесавшаяся в tasks, — не план
+     * (нет planDate) и не считается; памятные даты живут вне tasks. */
+    const tasks = [
+      { id: 'p', title: 'План', status: 'todo', indent: 0, planDate: '01.01.2027',
+        createdAt: 1, updatedAt: 1, ts: 1 },
+      { id: 'm', status: 'todo', indent: 0, lastName: 'Иванов', firstName: 'И',
+        createdAt: 2, updatedAt: 2, ts: 2 }
+    ];
+    assert.equal(L.planTasks(tasks).length, 1, 'только настоящий план');
+    assert.deepEqual(L.planStats(tasks), { todo: 1, done: 0 });
+  });
+});
+
+describe('памятные даты: целостность (FR-107/D5)', () => {
+  function mem(patch) {
+    return Object.assign({
+      id: 'm1', short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: '', birthDate: '', birthDay: '', relation: '',
+      deathDate: '', deathDay: '', lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+  const tasks = () => [
+    { id: 'a', title: 'Живая', status: 'todo', indent: 0, createdAt: 1, updatedAt: 1, ts: 1 }
+  ];
+
+  it('integrityStatusOf: memorial / memorial-fired / tomb', () => {
+    assert.equal(L.integrityStatusOf(mem()), 'memorial');
+    assert.equal(L.integrityStatusOf(mem({ lastFired: 77 })), 'memorial-fired');
+    assert.equal(L.integrityStatusOf(mem({ deleted: true })), 'tomb');
+    /* Обычная задача — прежние статусы не тронуты. */
+    assert.equal(L.integrityStatusOf({ id: 'a', title: 'X', status: 'todo' }), 'alive');
+  });
+
+  it('integritySnapshot: записи под префиксом m: + titles', () => {
+    const s = L.integritySnapshot(tasks(), [mem(), mem({ id: 'm2', deleted: true })]);
+    assert.equal(s.byId.a, 'alive');
+    assert.equal(s.byId['m:m1'], 'memorial');
+    assert.equal(s.byId['m:m2'], 'tomb');
+    assert.equal(s.titles['m:m1'], 'Иванов Иван', 'title — ФИО');
+    assert.equal(s.counts.alive, 1, 'counts считаются только по tasks');
+  });
+
+  it('integrityStatusLabel: «памятная дата…», а не «план…»', () => {
+    assert.equal(L.integrityStatusLabel('memorial'), 'памятная дата');
+    assert.equal(L.integrityStatusLabel('memorial-fired'), 'памятная дата сработала');
+    /* Неожиданный переход ловится и метка читается по-русски. */
+    const before = L.integritySnapshot([], [mem()]);
+    const after = L.integritySnapshot([], [mem({ lastFired: 5 })]);
+    const bad = L.integrityCheck(before, after, 'edit');
+    assert.ok(bad, 'смена статуса при edit — тревога');
+    const d = bad.details.find(x => x.id === 'm:m1');
+    assert.equal(L.integrityStatusLabel(d.from), 'памятная дата');
+    assert.equal(L.integrityStatusLabel(d.to), 'памятная дата сработала');
+  });
+
+  it('op memorial-create: addition легален, статусы существующих — нет', () => {
+    const before = L.integritySnapshot([], [mem()]);
+    /* Добавка — ок. */
+    const add = L.integritySnapshot([], [mem(), mem({ id: 'm2', createdAt: 200, ts: 200 })]);
+    assert.equal(L.integrityCheck(before, add, 'memorial-create'), null);
+    /* Смена существующей при create — тревога. */
+    const flip = L.integritySnapshot([], [mem({ lastFired: 5 })]);
+    assert.ok(L.integrityCheck(before, flip, 'memorial-create'));
+    /* Задача не должна меняться в memorial-операции. */
+    const t2 = tasks();
+    t2[0].deleted = true;
+    const withTask = L.integritySnapshot(t2, [mem()]);
+    assert.ok(L.integrityCheck(before, withTask, 'memorial-create'),
+      'задача, тронутая memorial-create, — тревога');
+  });
+
+  it('op memorial-edit: статусы не двигаются, additions — тревога', () => {
+    const before = L.integritySnapshot([], [mem()]);
+    /* Смена имени (статус тот же) — ок. */
+    const renamed = L.integritySnapshot([], [mem({ firstName: 'Пётр' })]);
+    assert.equal(L.integrityCheck(before, renamed, 'memorial-edit'), null);
+    /* Добавка при edit — тревога. */
+    const add = L.integritySnapshot([], [mem(), mem({ id: 'm2', createdAt: 200, ts: 200 })]);
+    assert.ok(L.integrityCheck(before, add, 'memorial-edit'));
+    /* Воскрешение могилы при edit — тревога. */
+    const deadBefore = L.integritySnapshot([], [mem({ deleted: true })]);
+    const aliveAfter = L.integritySnapshot([], [mem()]);
+    assert.ok(L.integrityCheck(deadBefore, aliveAfter, 'memorial-edit'));
+  });
+
+  it('op memorial-delete: только переход в tomb легален', () => {
+    const before = L.integritySnapshot([], [mem(), mem({ id: 'm2', createdAt: 200, ts: 200 })]);
+    const after = L.integritySnapshot([], [
+      mem({ deleted: true, ts: 300 }),
+      mem({ id: 'm2', createdAt: 200, ts: 200 })
+    ]);
+    assert.equal(L.integrityCheck(before, after, 'memorial-delete'), null,
+      'цель удалена, чужая не тронута — ок');
+    /* Чужая тоже ушла — тревога. */
+    const both = L.integritySnapshot([], [
+      mem({ deleted: true, ts: 300 }),
+      mem({ id: 'm2', createdAt: 200, ts: 200, deleted: true })
+    ]);
+    assert.ok(L.integrityCheck(before, both, 'memorial-delete'));
+    /* Задача задета — тревога. */
+    const t2 = tasks();
+    t2[0].deleted = true;
+    assert.ok(L.integrityCheck(before, L.integritySnapshot(t2, [mem({ deleted: true, ts: 300 }),
+      mem({ id: 'm2', createdAt: 200, ts: 200 })]), 'memorial-delete'));
+  });
+
+  it('op plan: memorial → memorial-fired легален', () => {
+    const before = L.integritySnapshot(tasks(), [mem()]);
+    const after = L.integritySnapshot(tasks(), [mem({ lastFired: 500 })]);
+    assert.equal(L.integrityCheck(before, after, 'plan'), null,
+      'срабатывание памятной даты в op plan — норма');
+    /* А вот tomb-переход в plan — тревога. */
+    const dead = L.integritySnapshot(tasks(), [mem({ deleted: true })]);
+    assert.ok(L.integrityCheck(before, dead, 'plan'));
+  });
+
+  it('integritySyncCheck: memorials по LWW через m:-ключи', () => {
+    const localMems = [mem({ ts: 100 })];
+    const before = L.integritySnapshot(tasks(), localMems);
+    /* Remote с более свежим lastFired/ts — легально. */
+    const remoteMems = [mem({ ts: 500, lastFired: 400 })];
+    const afterMems = [mem({ ts: 500, lastFired: 400 })];
+    const after = L.integritySnapshot(tasks(), afterMems);
+    assert.equal(L.integritySyncCheck(before, after, tasks(), tasks(),
+      remoteMems, localMems), null, 'remote свежее — ок');
+    /* Изменение без свежего remote — тревога. */
+    const noRemote = L.integritySnapshot(tasks(), [mem({ ts: 100, lastFired: 9 })]);
+    const bad = L.integritySyncCheck(before, noRemote, tasks(), tasks(),
+      localMems, localMems);
+    assert.ok(bad, 'правка без remote — тревога');
+    assert.ok(bad.sampleIds.indexOf('m:m1') !== -1, 'id записи в sample');
+  });
+});
+
+describe('памятные даты: краевые ветки (FR-107)', () => {
+  function mem(patch) {
+    return Object.assign({
+      id: 'm1', short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: '', birthDate: '', birthDay: '', relation: '',
+      deathDate: '', deathDay: '', lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+
+  it('memorial-delete: воскрешение и смена статуса — тревога (ветка else)', () => {
+    const before = L.integritySnapshot([], [mem({ deleted: true })]);
+    /* Воскрешение: tomb → живая. */
+    const alive = L.integritySnapshot([], [mem()]);
+    assert.ok(L.integrityCheck(before, alive, 'memorial-delete'),
+      'воскрешение при удалении — тревога');
+    /* Смена статуса без tomb: memorial → memorial-fired. */
+    const before2 = L.integritySnapshot([], [mem()]);
+    const fired = L.integritySnapshot([], [mem({ lastFired: 5 })]);
+    assert.ok(L.integrityCheck(before2, fired, 'memorial-delete'),
+      'lastFired при удалении — тревога');
+    /* Могила осталась могилой — ок (0 переходов). */
+    const same = L.integritySnapshot([], [mem({ deleted: true })]);
+    assert.equal(L.integrityCheck(before, same, 'memorial-delete'), null);
+  });
+
+  it('normMemorial: без ts берёт updatedAt, битые giftDays/deathDay', () => {
+    const n = L.normMemorial({ id: 'x', updatedAt: 77, deathDay: '13.45' });
+    assert.equal(n.ts, 77, 'ts отсутствует → updatedAt');
+    assert.equal(n.deathDay, '', 'битый deathDay отброшен');
+    assert.equal(L.normMemorial({ id: 'y', updatedAt: 5 }).updatedAt, 5);
+    /* Повреждённый объект не роняет нормализацию массива. */
+    const arr = L.normalizeMemorials([null, 42, { id: 'ok', ts: 1 }, 'x']);
+    assert.equal(arr.length, 1, 'мусор отфильтрован, живая запись осталась');
+    assert.equal(arr[0].id, 'ok');
+  });
+
+  it('mergeMemorials: записи без ts и мусор в массивах', () => {
+    /* lt/rt = 0 (нет ts) — локальная побеждает при равных нулях. */
+    const l = [{ id: 'a', createdAt: 1 }];
+    const r = [{ id: 'a', createdAt: 2 }];
+    assert.equal(L.mergeMemorials(l, r)[0].createdAt, 1, 'равные 0 — локальная');
+    const m = L.mergeMemorials([null, { id: 'b', ts: 5 }], [{ id: 'c', ts: 6 }, false]);
+    assert.deepEqual(m.map((x) => x.id).sort(), ['b', 'c'], 'мусор не мешает union');
+  });
+
+  it('restoreMemorialsWithTombstones: текущего нет, могила в текущем без копии', () => {
+    /* Текущего массива нет — возвращается копия как есть. */
+    const out = L.restoreMemorialsWithTombstones(undefined, [mem({ ts: 9 })], 500);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].ts, 9, 'без bumpTs метка копии не тронута');
+    /* Мусор в текущем не мешает. */
+    const out2 = L.restoreMemorialsWithTombstones([null, { id: 'g', ts: 1 }],
+      [], 500);
+    assert.equal(out2.length, 1, 'null пропущен, живая похоронена');
+    assert.equal(out2[0].deleted, true);
+    /* Уже удалённая, отсутствующая в копии, — несёт могилу дальше. */
+    const dead = mem({ id: 'd', ts: 10, deleted: true });
+    const out3 = L.restoreMemorialsWithTombstones([dead], [], 500);
+    assert.equal(out3.length, 1);
+    assert.equal(out3[0].deleted, true, 'старая могила сохранена');
+    assert.equal(out3[0].ts, 10, 'могила без bumpTs не переписана');
+  });
+
+  it('createMemorial: без полей и без nowMs', () => {
+    const arr = [];
+    const m = L.createMemorial(arr);
+    assert.equal(arr.length, 1, 'fields/nowMs по умолчанию');
+    assert.ok(m.id, 'id сгенерирован');
+    assert.equal(m.deleted, false);
+    /* giftOn:false с giftDays не пишет giftDays. */
+    const n = L.normMemorial({ id: 'z', giftOn: false, giftDays: 3 });
+    assert.equal('giftDays' in n, false);
+  });
+});

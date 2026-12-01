@@ -157,10 +157,12 @@ describe('устойчивость к рассинхрону кэшей', () => 
       'нет кнопок постоянной копии');
     assert.ok(appSrc.includes('pinOnVersion(APP_VERSION)') && diagSrc.includes('Постоянная копия: '),
       'нет авто-пина/диагностики постоянной копии');
-    /* v66: в пине только задачи (без настроек/токена) + история ↩ в localStorage. */
+    /* v66 + FR-107/D3: в пине ТОЛЬКО данные — tasks и memorials
+     * (без настроек/токена) + история ↩ в localStorage. */
     assert.ok(/function pinWrite[\s\S]{0,400}state: \{ tasks:/.test(storeSrc) &&
+      /function pinWrite[\s\S]{0,500}memorials:/.test(storeSrc) &&
       !/function pinWrite[\s\S]{0,400}settings/.test(storeSrc),
-      'в постоянной копии хранятся настройки/токен');
+      'в постоянной копии не оба массива или хранятся настройки/токен');
     assert.ok(historySrc.includes('external-brain-undo-v1') && historySrc.includes('external-brain-redo-v1') &&
       historySrc.includes('pushUndo') && historySrc.includes('histSave'),
       'история отмены не переживает перезагрузку');
@@ -1073,6 +1075,11 @@ describe('логика вызывается с state.tasks', () => {
   it('восстановление хоронит пропавших (синк не воскрешает)', () => {
     assert.ok(appSrc.includes('L.restoreWithTombstones(state.tasks, restored.tasks'),
       'восстановление без tombstone — синк вернёт удалённое');
+    /* FR-107/D3: оба массива, в ОБОИХ точках (скользящая и постоянная). */
+    const n = (appSrc.match(/L\.restoreMemorialsWithTombstones\(/g) || []).length;
+    assert.equal(n, 2, 'restoreMemorialsWithTombstones должен быть в обеих точках');
+    assert.ok(appSrc.includes('state.memorials = L.restoreMemorialsWithTombstones(state.memorials, restored.memorials'),
+      'памятные даты не применяются при восстановлении копии');
   });
   it('резервные копии сгруппированы в подменю', () => {
     assert.ok(html.includes('id="backupBtn"') && html.includes('id="backupMenu"'),
@@ -2334,5 +2341,196 @@ describe('планирование ФАЗА 1: страница плана (FR-9
      * по тем же isPlanned/planFired, но на новых именах arr[ti]. */
     assert.ok(/C\.L\.isPlanned\(arr\[ti\]\)/.test(diagSrc) && /arr\[ti\]\.planFired/.test(diagSrc),
       'счётчики не по планам/planFired');
+  });
+});
+
+describe('T-ANNIV-01: memorials в состоянии и синке (FR-107)', () => {
+  const integritySrc = fs.readFileSync(path.join(root, 'src/integrity.js'), 'utf8');
+
+  it('синк: файл { updatedAt, tasks, memorials }, пустота по обоим', () => {
+    assert.ok(syncSrc.includes('updatedAt, tasks,\n * memorials'),
+      'заголовок sync.js не описывает memorials');
+    /* 404-ветка: обе пустоты. */
+    assert.ok(syncSrc.includes('L.isTasksEmpty(state.tasks) && L.isMemorialsEmpty(localMems)'),
+      '404-ветка не считает пустоту по memorials');
+    /* Обе точки PUT пишут оба массива: 404-ветка и attempt (payload). */
+    assert.ok(syncSrc.includes('tasks: state.tasks, memorials: localMems'),
+      '404-PUT не пишет memorials');
+    assert.ok(/tasks: mergedTasks,\s*memorials: mergedMems/.test(syncSrc),
+      'attempt-PUT не пишет memorials');
+    assert.ok(syncSrc.includes('putRemote(repo, token, payload, remote.sha)'),
+      'attempt не публикует payload');
+    /* localChanged/remoteChanged по обоим массивам. */
+    assert.ok(syncSrc.includes('!L.tasksEqual(mergedTasks, state.tasks) ||\n        !L.memorialsEqual(mergedMems, localMems)') ||
+      syncSrc.includes('!L.memorialsEqual(mergedMems, localMems)'),
+      'localChanged не смотрит memorials');
+    assert.ok(syncSrc.includes('!L.memorialsEqual(mergedMems, remoteMems)'),
+      'remoteChanged не смотрит memorials');
+    /* Remote без ключа — не команда удалять. */
+    assert.ok(syncSrc.includes('var remoteMems = L.normalizeMemorials(remoteState.memorials)'),
+      'remote без ключа memorials не нормализуется');
+    /* Целостность: оба массива снимков. */
+    assert.ok(syncSrc.includes('_remoteMemorials = remoteMems') &&
+      syncSrc.includes('_localBeforeMemorials = localBeforeMems'),
+      'attempt не отдаёт memorials-снимки');
+    /* mergeDecision из пути синка не вызывается (FR-65) — в комментарии
+     * упоминание есть, вызова нет. */
+    assert.ok(!/mergeDecision\s*\(/.test(syncSrc),
+      'sync.js вызывает mergeDecision — нарушение FR-65');
+  });
+
+  it('store: defaultState, sanitize и pinWrite с memorials', () => {
+    assert.ok(/defaultState[\s\S]{0,300}memorials: \[\]/.test(storeSrc),
+      'defaultState без memorials');
+    assert.ok(storeSrc.includes('state.memorials = window.EBLogic.normalizeMemorials(state.memorials)'),
+      'sanitize не нормализует memorials');
+    assert.ok(/function pinWrite[\s\S]{0,500}memorials:/.test(storeSrc),
+      'pinWrite не пишет memorials');
+    /* Скользящая копия — целое состояние (backupWrite(lastPersisted)). */
+    assert.ok(storeSrc.includes('backupWrite(lastPersisted)'),
+      'скользящая копия пишет не состояние целиком');
+  });
+
+  it('история: слепок {tasks, memorials}, старый массив принимается', () => {
+    assert.ok(historySrc.includes('memorials: Array.isArray(state.memorials)'),
+      'snapTasks не несёт memorials');
+    assert.ok(historySrc.includes("memorials: memsJson") || historySrc.includes("memorials: '[]'"),
+      'snapFull без строки memorials');
+    /* applySnapshotInner: объект-слепок и старый массив (FR-107/D4). */
+    assert.ok(historySrc.includes('Array.isArray(parsed)'),
+      'applySnapshot не принимает старый слепок-массив');
+    assert.ok(historySrc.includes("snapTasks() !== tasksJson"),
+      'гейт applySnapshot без сравнения слепка');
+    assert.ok(historySrc.includes('restoreMemorialsWithTombstones('),
+      'откат ↩ не применяет memorials');
+    assert.ok(historySrc.includes('state.memorials, mems, now, true'),
+      'откат ↩ без bumpTs — синк откатит могилы');
+    /* Массив-слепок: memorials не трогаем (иначе всё в могилу). */
+    assert.ok(historySrc.includes('старый слепок-массив: memorials не трогаем'),
+      'нет ветки старого слепка без memorials');
+    /* Правка только memorials не должна переписывать ts задач. */
+    assert.ok(historySrc.includes('tasksDiffer') && historySrc.includes('memsDiffer'),
+      'applySnapshot не разделяет отличия по массивам');
+  });
+
+  it('integrity: tasksNow отдаёт оба массива, endSync — memorials-снимки', () => {
+    assert.ok(integritySrc.includes('memorials: st.memorials'),
+      'tasksNow не отдаёт memorials');
+    assert.ok(integritySrc.includes('LB.integritySnapshot(arr.tasks, arr.memorials)'),
+      'begin/end снимают только tasks');
+    assert.ok(integritySrc.includes('res._remoteMemorials, res._localBeforeMemorials'),
+      'endSync не передаёт memorials-снимки');
+    assert.ok(logicSrc.includes('integrityStatusOf: integrityStatusOf'),
+      'integrityStatusOf не экспортирован');
+    assert.ok(logicSrc.includes("operation === 'memorial-create'"),
+      'нет op memorial-* в integrityCheck');
+    assert.ok(logicSrc.includes("'памятная дата'") || logicSrc.includes('памятная дата'),
+      'нет русской метки «памятная дата»');
+  });
+
+  it('модель: экспорт нормализации/merge/восстановления memorials', () => {
+    for (const n of ['normMemorial', 'normalizeMemorials', 'cloneMemorial',
+      'createMemorial', 'mergeMemorials', 'memorialsEqual', 'isMemorialsEmpty',
+      'restoreMemorialsWithTombstones', 'memorialStatusOf']) {
+      assert.ok(logicSrc.includes(n + ': ' + n), 'нет экспорта ' + n);
+    }
+    /* Ключи whitelist задач не плодим — memorials живут вне tasks:
+     * в теле normalizeTask (до normalizeTasks) нет полей памятной даты. */
+    const ntBody = logicSrc.slice(logicSrc.indexOf('function normalizeTask(t)'),
+      logicSrc.indexOf('function normalizeTasks'));
+    assert.ok(ntBody && !/lastName|birthDate|giftDays|lastFired/.test(ntBody),
+      'поля памятной даты протащились в normalizeTask');
+  });
+
+  it('NG-18: механики гейта «обновите все устройства» в коде нет', () => {
+    const files = [appSrc, storeSrc, syncSrc, historySrc, integritySrc,
+      settingsSrc, html];
+    for (const src of files) {
+      assert.ok(!/обновите все устройства/i.test(src) &&
+        !/обнови[те] все устройства/i.test(src),
+        'строка гейта «обновите все устройства» в коде/UI');
+    }
+    assert.ok(!/syncGate|versionGate|gateAllDevices/.test(appSrc + storeSrc + syncSrc),
+      'нет авто-проверки версий устройств');
+  });
+});
+
+describe('T-ANNIV-01: чтение слепков истории (FR-107/D4, рантайм)', () => {
+  const H = require('../src/history.js');
+  const L = require('../src/logic.js');
+
+  function makeC(tasks, memorials) {
+    const state = { tasks: tasks, memorials: memorials, updatedAt: 1, settings: {} };
+    return {
+      state,
+      ctx: {
+        L: L,
+        getState: () => state,
+        save: () => {},
+        render: () => {},
+        getCollapsed: () => ({}),
+        setViewState: () => {},
+        isDoneHidden: () => false,
+        focusAfterHistory: () => {},
+        on: () => {}
+      }
+    };
+  }
+
+  it('↩ возвращает ОБА массива (слепок {tasks, memorials})', () => {
+    const savedDoc = global.document;
+    global.document = { getElementById: () => null };
+    try {
+      const arr = L.blankTasks();
+      L.createTask(arr, 'Одна', 100, { id: 't1' });
+      L.createTask(arr, 'Два', 100, { id: 't2' });
+      const mems = [];
+      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов' }, 100);
+      const { ctx, state } = makeC(L.normalizeTasks(arr), L.normalizeMemorials(mems));
+      H.init(ctx);
+      /* Шаг: состояние ДО правки. */
+      H.pushUndo(H.snapFull());
+      /* Правка: задача ушла, памятная дата добавлена. */
+      state.tasks = state.tasks.filter((t) => t.id !== 't2');
+      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр' }, 200);
+      state.updatedAt = 200;
+      H.doUndo();
+      assert.equal(state.tasks.length, 2, 'задача восстановлена');
+      assert.ok(state.tasks.some((t) => t.id === 't2'));
+      const m1 = state.memorials.filter((m) => m.id === 'm1')[0];
+      const m2 = state.memorials.filter((m) => m.id === 'm2')[0];
+      assert.ok(m1 && !m1.deleted, 'запись из слепка вернулась живой');
+      assert.ok(m2 && m2.deleted, 'созданная после слепка — tombstone (как у задач)');
+      assert.ok(m1.ts >= 200, 'bumpTs: свежая метка, иначе синк откатит ↩');
+    } finally {
+      global.document = savedDoc;
+    }
+  });
+
+  it('старый слепок-массив: tasks читаются, memorials не трогаются', () => {
+    const savedDoc = global.document;
+    global.document = { getElementById: () => null };
+    try {
+      const arr = L.blankTasks();
+      L.createTask(arr, 'Одна', 100, { id: 't1' });
+      const mems = [];
+      L.createMemorial(mems, { id: 'm1', lastName: 'Иванов' }, 100);
+      const { ctx, state } = makeC(L.normalizeTasks(arr), L.normalizeMemorials(mems));
+      H.init(ctx);
+      /* Слепок ДО версии FR-107: чистый массив задач, без memorials. */
+      H.pushUndo({ tasks: JSON.stringify(state.tasks) });
+      /* Правка обеих сторон. */
+      state.tasks = [];
+      L.createMemorial(state.memorials, { id: 'm2', lastName: 'Пётр' }, 200);
+      H.doUndo();
+      assert.equal(state.tasks.length, 1, 'задачи вернулись из старого слепка');
+      assert.equal(state.tasks[0].id, 't1');
+      /* memorials НЕ ушли в tombstone: старый слепок про них молчит. */
+      assert.equal(state.memorials.length, 2, 'памятные даты не тронуты');
+      assert.ok(state.memorials.every((m) => !m.deleted),
+        '↩ по старому слепку не хоронит memorials');
+    } finally {
+      global.document = savedDoc;
+    }
   });
 });

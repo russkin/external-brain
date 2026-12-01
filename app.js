@@ -2142,14 +2142,17 @@
         askInfo('Локальная копия пока не создавалась').then(function () {});
         return;
       }
-      askConfirm('Заменить текущие задачи локальной копией (состояние до последнего сохранения)? Отменить можно стрелкой ↩.')
+          askConfirm('Заменить текущие задачи локальной копией (состояние до последнего сохранения)? Отменить можно стрелкой ↩.')
         .then(function (yes) {
           if (!yes || !state) return;
           var restored = window.EBStore.restoreBackup ? window.EBStore.restoreBackup() : null;
           if (!restored) return;
           mutate(function () {
-            /* Пропавшие хоронятся tombstone'ом, иначе синк воскресит их. */
+            /* Пропавшие хоронятся tombstone'ом, иначе синк воскресит их.
+             * Оба массива (FR-107/D3): иначе union-синк воскресил бы
+             * удалённые памятные даты — та же яма, что v113 у задач. */
           state.tasks = L.restoreWithTombstones(state.tasks, restored.tasks, Date.now());
+          state.memorials = L.restoreMemorialsWithTombstones(state.memorials, restored.memorials, Date.now());
           state.updatedAt = Date.now();
           ensureStarter();
           }, 'restore');
@@ -2183,8 +2186,10 @@
           var restored = window.EBStore.restorePin ? window.EBStore.restorePin() : null;
           if (!restored) return;
           mutate(function () {
-            /* Пропавшие хоронятся tombstone'ом, иначе синк воскресит их. */
+            /* Пропавшие хоронятся tombstone'ом, иначе синк воскресит их.
+             * Оба массива (FR-107/D3) — как в локальной копии выше. */
           state.tasks = L.restoreWithTombstones(state.tasks, restored.tasks, Date.now());
+          state.memorials = L.restoreMemorialsWithTombstones(state.memorials, restored.memorials, Date.now());
           state.updatedAt = Date.now();
           ensureStarter();
           }, 'restore');

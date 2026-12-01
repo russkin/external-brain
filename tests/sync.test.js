@@ -361,3 +361,161 @@ describe('повтор едет через синк (v213)', () => {
       'ts=0 стёр повтор');
   });
 });
+
+describe('memorials в синке (FR-107)', () => {
+  function mem(id, patch) {
+    return Object.assign({
+      id: id, short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: '', birthDate: '', birthDay: '', relation: '',
+      deathDate: '', deathDay: '', giftOn: false, lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+  function stateWithMems(tasks, mems, t) {
+    const s = stateWith(tasks, t);
+    s.memorials = mems;
+    return s;
+  }
+
+  it('404: пустые tasks + непустые memorials — не пусто, pushed с обоими массивами', async () => {
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return { status: 404, ok: false, json: async () => ({}) };
+    });
+    const api = factory(L, fetch);
+    const res = await api.syncNow(stateWithMems(L.blankTasks(), [mem('m1')], 100));
+    assert.equal(res.status, 'pushed', 'непустые памятные даты — не in-sync');
+    const put = decodePut(fetch.calls[1]).state;
+    assert.ok(Array.isArray(put.tasks), 'PUT несёт tasks');
+    assert.equal(put.memorials.length, 1, 'PUT несёт memorials');
+    assert.equal(put.memorials[0].id, 'm1');
+  });
+
+  it('404: оба пустых — in-sync без PUT', async () => {
+    const fetch = stubFetch(async () => ({ status: 404, ok: false, json: async () => ({}) }));
+    const api = factory(L, fetch);
+    const res = await api.syncNow(stateWithMems(L.blankTasks(), [], 100));
+    assert.equal(res.status, 'in-sync');
+    assert.equal(fetch.calls.length, 1, 'PUT не летит');
+  });
+
+  it('remote без ключа memorials — локальные не удаляются, PUT возвращает ключ', async () => {
+    /* Старый файл: { updatedAt, tasks } — ключа memorials нет. Локальная
+     * правка только memorials → merged, в файл возвращается ключ. */
+    const remote = { tasks: demoTasks(100), updatedAt: 100 };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const local = stateWithMems(demoTasks(100), [mem('m1')], 100);
+    const res = await api.syncNow(local);
+    /* merged == local (правка уже учтена) → localChanged=false, файл
+     * нуждается в записи → 'pushed' — главное: НЕ in-sync и PUT летит. */
+    assert.notEqual(res.status, 'in-sync', 'правка только memorials — не in-sync');
+    assert.equal(res.status, 'pushed');
+    assert.equal(local.memorials.length, 1, 'локальные записи не удалены');
+    assert.equal(local.memorials[0].deleted, false);
+    const put = decodePut(fetch.calls[1]).state;
+    assert.ok('memorials' in put, 'ключ memorials вернулся в файл');
+    assert.equal(put.memorials.length, 1);
+    assert.ok(Array.isArray(put.tasks));
+  });
+
+  it('правка только memorials при remote с ключом — не in-sync, свежая победила', async () => {
+    const remoteMems = [mem('m1', { ts: 100 })];
+    const remote = { tasks: demoTasks(100), updatedAt: 100, memorials: remoteMems };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    /* Локальная правка: ts свежее, tasks не тронуты. */
+    const local = stateWithMems(demoTasks(100), [mem('m1', { ts: 200, firstName: 'Пётр' })], 200);
+    const res = await api.syncNow(local);
+    assert.notEqual(res.status, 'in-sync', 'tasksEqual не увидел правку — memorialsEqual должен');
+    assert.equal(res.status, 'pushed', 'merged == local → файл обновляем push\'ем');
+    const put = decodePut(fetch.calls[1]).state;
+    assert.equal(put.memorials[0].firstName, 'Пётр', 'свежая ts победила');
+    assert.equal(put.tasks.length, local.tasks.length, 'tasks в файле целы');
+    assert.ok(L.tasksEqual(put.tasks, demoTasks(100)));
+  });
+
+  it('memorials с обеих сторон — merged, оба вклада в файле', async () => {
+    /* Локально правят m1, remote добавляет m2: результат отличается
+     * от ОБЕИХ сторон → 'merged' (та же семантика, что у задач). */
+    const remote = {
+      tasks: demoTasks(100), updatedAt: 100,
+      memorials: [mem('m1', { ts: 100 }), mem('m2', { ts: 150, lastName: 'Серг' })]
+    };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const local = stateWithMems(demoTasks(100),
+      [mem('m1', { ts: 200, firstName: 'Пётр' })], 200);
+    const res = await api.syncNow(local);
+    assert.equal(res.status, 'merged');
+    const byId = {};
+    local.memorials.forEach((m) => { byId[m.id] = m; });
+    assert.equal(byId.m1.firstName, 'Пётр', 'локальная правка m1 победила');
+    assert.equal(byId.m2.lastName, 'Серг', 'remote-добавка m2 пришла');
+    const put = decodePut(fetch.calls[1]).state;
+    assert.equal(put.memorials.length, 2, 'PUT несёт оба вклада');
+  });
+
+  it('tombstone: удалённая запись свежее — воскресения нет', async () => {
+    const remote = {
+      tasks: demoTasks(100), updatedAt: 100,
+      memorials: [mem('m1', { ts: 100, deleted: false })]
+    };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const local = stateWithMems(demoTasks(100),
+      [mem('m1', { ts: 200, deleted: true })], 200);
+    const res = await api.syncNow(local);
+    assert.notEqual(res.status, 'in-sync');
+    assert.equal(res.status, 'pushed', 'merged == могиле → push файла');
+    assert.equal(local.memorials[0].deleted, true, 'могила осталась могилой');
+    const put = decodePut(fetch.calls[1]).state;
+    assert.equal(put.memorials[0].deleted, true, 'в файл ушла могила');
+    /* Обратный ход: сервер свежее удалил — локальная живая не воскресает. */
+    const srv2 = {
+      tasks: demoTasks(100), updatedAt: 100,
+      memorials: [mem('m1', { ts: 300, deleted: true })]
+    };
+    const f2 = stubFetch(async () => fileResp('BBB', srv2));
+    const api2 = factory(L, f2);
+    const loc2 = stateWithMems(demoTasks(100), [mem('m1', { ts: 100 })], 100);
+    const r2 = await api2.syncNow(loc2);
+    assert.equal(r2.status, 'pulled');
+    assert.equal(loc2.memorials[0].deleted, true, 'свежий remote- tombstone победил');
+  });
+
+  it('in-sync: одинаковые tasks и memorials — PUT нет', async () => {
+    const shared = {
+      tasks: demoTasks(100), updatedAt: 100,
+      memorials: [mem('m1', { ts: 100 })]
+    };
+    const fetch = stubFetch(async () => fileResp('AAA', shared));
+    const api = factory(L, fetch);
+    const res = await api.syncNow(stateWithMems(demoTasks(100), [mem('m1', { ts: 100 })], 100));
+    assert.equal(res.status, 'in-sync');
+    assert.equal(fetch.calls.length, 1, 'второй вызов — PUT, его нет');
+  });
+
+  it('памятная дата не попадает в tasks при слиянии', async () => {
+    const remote = { tasks: demoTasks(100), updatedAt: 100, memorials: [mem('m1')] };
+    const fetch = stubFetch(async () => fileResp('AAA', remote));
+    const api = factory(L, fetch);
+    const local = stateWithMems(demoTasks(100), [], 100);
+    await api.syncNow(local);
+    assert.equal(local.tasks.length, 1, 'tasks не раздуты записью памятной даты');
+    assert.equal(local.memorials.length, 1);
+    assert.ok(!local.tasks.some((t) => t.id === 'm1'));
+  });
+});
