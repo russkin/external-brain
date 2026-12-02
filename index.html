@@ -111,6 +111,29 @@
     #shareFolderRow { display: flex; align-items: center; gap: 8px;
       font-size: 15px; color: #666; }
     #shareFolderRow label { flex: none; }
+    /* Форма записи памятной даты (FR-108, D7, T-ANNIV-03b): прячется/
+     * показывается инлайн, как durCtl/planSetBox — инлайн-полей на самой
+     * странице нет. 11 контролов на маленьком экране не влезают в одну
+     * модалку — у блока своя прокрутка. */
+    #memorialBox { display: none; margin-bottom: 8px;
+      max-height: 50vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .memrow { display: flex; flex-direction: column; gap: 2px;
+      margin-bottom: 6px; }
+    .memrow label { font-size: 13px; color: #666; }
+    .memfld { width: 100%; font-size: 17px; font-family: inherit;
+      padding: 8px 10px; border: 2px solid #4a90e2; border-radius: 8px;
+      background: #fff; color: #333; resize: none; overflow-y: hidden;
+      user-select: text; -webkit-user-select: text; }
+    /* Красная рамка ошибки — как у #modalInput (толщина не меняется). */
+    .memfld.err { border-color: #f44336; outline: 2px solid #f44336;
+      outline-offset: 1px; }
+    #memGiftRow { display: flex; align-items: center; flex-wrap: wrap;
+      gap: 8px; margin-top: 2px; font-size: 15px; color: #666; }
+    #memGiftRow label { display: flex; align-items: center; gap: 6px; }
+    #memGiftDays { width: 56px; font-size: 15px; font-family: inherit;
+      padding: 6px 8px; border: 1px solid #ccc; border-radius: 8px;
+      background: #fff; color: #333; text-align: center; }
+    .memhint { font-size: 13px; color: #888; }
     #shareFolderSel { flex: 1 1 auto; min-width: 0; font-size: 15px;
       font-family: inherit; padding: 6px 8px; border: 1px solid #ccc;
       border-radius: 8px; background: #fff; color: #333; }
@@ -307,6 +330,20 @@
       border-radius: 999px; white-space: nowrap; pointer-events: none; }
     .planchip.fired { background: #4caf50; border-color: #4caf50; color: #fff; }
     .tline[data-src="plan"] .tinput { padding-right: 112px; }
+    /* Шильдики памятной даты (FR-109): два маркера в правом нижнем углу
+     * поля, как .planchip — нижний (дни до даты) и верхний (N лет M мес.
+     * K дн.). padding-right у поля — только когда шильдик есть (класс
+     * has-chip), поле с возрастом растёт по min-height — как has-repeat. */
+    .memchip { position: absolute; right: 2px; bottom: 6px; z-index: 1;
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 24px; max-width: 150px; padding: 0 9px; font-size: 12px;
+      line-height: 1; color: #0b6e4f; background: #fff;
+      border: 1px solid #4caf50; border-radius: 999px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      pointer-events: none; }
+    .memchip.age { bottom: 34px; color: #2c6cb0; border-color: #4a90e2; }
+    .tline[data-src="memorial"] .tinput.has-chip { padding-right: 164px; }
+    .tline[data-src="memorial"] .tinput.has-age { min-height: 60px; }
     /* Метка повтора (v216): НАД меткой времени (bottom: 34 = 6 низа
      * планшипа + 24 его высота + 4 зазора), обе метки внутри поля.
      * Поле с повтором растёт по min-height — однострочная строка
@@ -590,6 +627,37 @@
             </select>
             <span id="dateRepeatHint"></span>
           </span>
+        </div>
+      </div>
+      <!-- Форма записи памятной даты (FR-108, D7, T-ANNIV-03b): 11
+           контролов (9 полей + giftOn + giftDays) в ОБЩЕЙ модалке —
+           инлайн-полей на странице памятных дат нет. Прячется/показывается
+           инлайн-стилем, как durCtl/planSetBox. Обязательные поля помечены
+           звёздочкой (без фамилии/имени сохранение не проходит). -->
+      <div id="memorialBox">
+        <div class="memrow"><label for="memShort">Заметка</label>
+          <textarea id="memShort" class="memfld" rows="1" autocomplete="off" aria-label="Заметка"></textarea></div>
+        <div class="memrow"><label for="memLastName">Фамилия *</label>
+          <textarea id="memLastName" class="memfld" rows="1" autocomplete="off" aria-label="Фамилия"></textarea></div>
+        <div class="memrow"><label for="memFirstName">Имя *</label>
+          <textarea id="memFirstName" class="memfld" rows="1" autocomplete="off" aria-label="Имя"></textarea></div>
+        <div class="memrow"><label for="memMiddleName">Отчество</label>
+          <textarea id="memMiddleName" class="memfld" rows="1" autocomplete="off" aria-label="Отчество"></textarea></div>
+        <div class="memrow"><label for="memBirthDate">Дата рождения</label>
+          <input id="memBirthDate" class="memfld" inputmode="numeric" maxlength="10" placeholder="ДД.ММ.ГГГГ" autocomplete="off" aria-label="Дата рождения" /></div>
+        <div class="memrow"><label for="memBirthDay">День рождения (без года)</label>
+          <input id="memBirthDay" class="memfld" inputmode="numeric" maxlength="5" placeholder="ММ.ДД" autocomplete="off" aria-label="День рождения без года" /></div>
+        <div class="memrow"><label for="memRelation">Родство</label>
+          <textarea id="memRelation" class="memfld" rows="1" autocomplete="off" aria-label="Родство"></textarea></div>
+        <div class="memrow"><label for="memDeathDate">Дата смерти</label>
+          <input id="memDeathDate" class="memfld" inputmode="numeric" maxlength="10" placeholder="ДД.ММ.ГГГГ" autocomplete="off" aria-label="Дата смерти" /></div>
+        <div class="memrow"><label for="memDeathDay">День смерти (без года)</label>
+          <input id="memDeathDay" class="memfld" inputmode="numeric" maxlength="5" placeholder="ММ.ДД" autocomplete="off" aria-label="День смерти без года" /></div>
+        <div id="memGiftRow">
+          <label id="memGiftLbl"><input type="checkbox" id="memGiftOn" /> Напомнить о подарке</label>
+          <span id="memGiftDaysWrap"><label for="memGiftDays">за</label>
+            <input id="memGiftDays" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Дней до дня рождения для подарка" />
+            <span class="memhint">дн. (1–365)</span></span>
         </div>
       </div>
       <div class="row">

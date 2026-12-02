@@ -1375,11 +1375,289 @@
     try { window.history.pushState({ page: 'memorial' }, '', '#memorial'); } catch (x) {}
   }
 
-  /* Модалка записи (FR-108, 11 контроллов) — T-ANNIV-03b: здесь только
-   * заглушка, чтобы кнопка «＋ Памятная дата» была подписана и не
-   * молчала зря. */
-  function openMemorialModal() {
-    /* TODO(T-ANNIV-03b): окно создания/правки записи (D7). */
+  /* --- Модалка записи памятной даты (FR-108, D7, T-ANNIV-03b) ---
+   * 11 контролов: 9 полей + чекбокс подарка + число дней. Окно общее
+   * (#modalBox): блок #memorialBox прячется/показывается инлайн, как
+   * durCtl/planSetBox — инлайн-форм на странице памятных дат нет (D7).
+   * Обязательны lastName и firstName (ответ хозяина 2А): без них
+   * сохранение не проходит, красная рамка на первом не хватающем поле.
+   * Маски: ДД.ММ.ГГГГ (общий fmtExpDigits) и ММ.ДД (своя, 4 цифры);
+   * битая полная дата (31.02, 29.02 невисокосного) — красная рамка,
+   * подмены на месяц-число нет (судья L.normPlanDate). Черновиков полей
+   * не пишем (как askPlanDate): замер — строковый autosize, записи в
+   * localStorage здесь нет — грабли 52/53 не касаются. */
+  var MEM_FIELDS = ['short', 'lastName', 'firstName', 'middleName',
+    'birthDate', 'birthDay', 'relation', 'deathDate', 'deathDay'];
+  var MEM_IDS = {
+    short: 'memShort', lastName: 'memLastName', firstName: 'memFirstName',
+    middleName: 'memMiddleName', birthDate: 'memBirthDate',
+    birthDay: 'memBirthDay', relation: 'memRelation',
+    deathDate: 'memDeathDate', deathDay: 'memDeathDay'
+  };
+  var MEM_REQUIRED = ['lastName', 'firstName'];
+  var MEM_FULLDATE = ['birthDate', 'deathDate'];
+  var MEM_MONTHDAY = ['birthDay', 'deathDay'];
+
+  function memEls() {
+    var out = {};
+    for (var i = 0; i < MEM_FIELDS.length; i++) {
+      var e = el(MEM_IDS[MEM_FIELDS[i]]);
+      if (!e) return null;
+      out[MEM_FIELDS[i]] = e;
+    }
+    return out;
+  }
+
+  /* Месяц/число 'ММ.ДД' — судья как L.normMonthDay (тот в api не
+   * экспортирован): месяц 1..12, день 1..31, битое — ''. Пустое — ок
+   * (поле опционально, полная дата главнее). */
+  function memNormDay(s) {
+    var v = String(s == null ? '' : s).trim();
+    var mm = /^(\d{2})\.(\d{2})$/.exec(v);
+    if (!mm) return '';
+    var mo = parseInt(mm[1], 10), d = parseInt(mm[2], 10);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return p(mo) + '.' + p(d);
+  }
+
+  /* Маска ММ.ДД: цифры и авто-точка после 2-й, максимум 4 — хвост
+   * fmtExpDigits (год) здесь не нужен; каретка — общий expCaret. */
+  function fmtMemDayDigits(d) {
+    d = String(d == null ? '' : d).replace(/\D/g, '').slice(0, 4);
+    var out = d.slice(0, 2);
+    if (d.length >= 2) out += '.';
+    if (d.length > 2) out += d.slice(2, 4);
+    return out;
+  }
+
+  function memMaskDo(inp, which) {
+    if (!inp) return;
+    try { inp.classList.remove('err'); } catch (x) {}
+    if (!window.EBSettings || !window.EBSettings.expCaret) return;
+    var pos = null;
+    try { pos = inp.selectionStart; } catch (x) { pos = null; }
+    var before = inp.value, db = 0;
+    if (pos != null) db = before.slice(0, pos).replace(/\D/g, '').length;
+    var fmt = which === 'day' ? fmtMemDayDigits(before)
+      : (window.EBSettings.fmtExpDigits ? window.EBSettings.fmtExpDigits(before) : before);
+    if (fmt !== before) {
+      inp.value = fmt;
+      if (pos != null) window.EBSettings.expCaret(inp, fmt, db);
+    }
+  }
+
+  /* Backspace через авто-точку стирает цифру, а не точку (v146-паттерн). */
+  function memMaskBackspace(e, inp, which) {
+    if (!e || e.key !== 'Backspace') return;
+    if (!inp || !window.EBSettings || !window.EBSettings.expCaret) return;
+    var s = null, en = null;
+    try { s = inp.selectionStart; en = inp.selectionEnd; } catch (x) { return; }
+    if (s == null || s !== en || s === 0) return;
+    if (inp.value.charAt(s - 1) !== '.') return;
+    if (e.preventDefault) e.preventDefault();
+    var digits = inp.value.replace(/\D/g, '');
+    var dc = inp.value.slice(0, s).replace(/\D/g, '').length;
+    var raw = digits.slice(0, dc - 1) + digits.slice(dc);
+    var fmt = which === 'day' ? fmtMemDayDigits(raw)
+      : (window.EBSettings.fmtExpDigits ? window.EBSettings.fmtExpDigits(raw) : raw);
+    inp.value = fmt;
+    window.EBSettings.expCaret(inp, fmt, dc - 1);
+  }
+
+  function memFlagErr(inp) {
+    if (!inp) return;
+    try { inp.classList.add('err'); } catch (x) {}
+    try { inp.focus(); } catch (x) {}
+  }
+
+  /* Подписка поля: маска по типу, гашение ошибки, Enter = сохранение
+   * (старый iOS Chrome Enter из поля сам не превратит). Обработчики
+   * снимаются при закрытии — окно одно на все окна (паттерн askPlanDate). */
+  function memWireField(e, ok) {
+    if (!e) return;
+    e.oninput = function () {
+      if (e.id === 'memBirthDate' || e.id === 'memDeathDate') memMaskDo(e, 'date');
+      else if (e.id === 'memBirthDay' || e.id === 'memDeathDay') memMaskDo(e, 'day');
+      else { try { e.classList.remove('err'); } catch (x) {} }
+      if (e.tagName === 'TEXTAREA') autosize(e);
+    };
+    e.onkeydown = function (ev) {
+      if (!ev) return;
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        if (ev.preventDefault) ev.preventDefault();
+        if (ok && ok.onclick) ok.onclick();
+        return;
+      }
+      if (ev.key === 'Backspace') {
+        if (e.id === 'memBirthDate' || e.id === 'memDeathDate') memMaskBackspace(ev, e, 'date');
+        else if (e.id === 'memBirthDay' || e.id === 'memDeathDay') memMaskBackspace(ev, e, 'day');
+      }
+    };
+  }
+
+  function openMemorialModal() { askMemorial(null); }
+
+  /* Правка записи: свайп вправо по строке (FR-112, T-ANNIV-04) и любые
+   * будущие точки входа — то же окно, предзаполненное текущими значениями. */
+  function openMemorialEdit(id) {
+    if (!id || !state) return;
+    if (!L.getMemorial(state.memorials, id)) return;
+    askMemorial(id);
+  }
+
+  function askMemorial(id) {
+    var back = el('modalBack'), text = el('modalText'), input = el('modalInput');
+    var ok = el('modalOk'), cancel = el('modalCancel'), clearBtn = el('modalClear');
+    var box = el('memorialBox');
+    var f = memEls();
+    if (!back || !text || !ok || !cancel || !box || !f) return;
+    var rec = null;
+    if (id) {
+      if (!state) return;
+      rec = L.getMemorial(state.memorials, id);
+      if (!rec) return;
+    }
+    var title = 'Новая памятная дата';
+    if (rec) {
+      var who = [];
+      if (rec.lastName) who.push(String(rec.lastName));
+      if (rec.firstName) who.push(String(rec.firstName));
+      if (rec.middleName) who.push(String(rec.middleName));
+      title = 'Правка: ' + who.join(' ');
+    }
+    text.textContent = title;
+    if (input) input.style.display = 'none';
+    if (clearBtn) { clearBtn.style.display = 'none'; clearBtn.onclick = null; }
+    ok.textContent = 'Сохранить';
+    for (var i = 0; i < MEM_FIELDS.length; i++) {
+      var k = MEM_FIELDS[i], e = f[k];
+      e.value = rec ? String(rec[k] == null ? '' : rec[k]) : '';
+      e.classList.remove('err');
+      if (e.tagName === 'TEXTAREA') autosize(e);
+    }
+    var gOn = el('memGiftOn'), gDays = el('memGiftDays');
+    if (gOn) gOn.checked = !!(rec && rec.giftOn);
+    if (gDays) {
+      gDays.value = rec && rec.giftOn && rec.giftDays != null ? String(rec.giftDays) : '';
+      gDays.classList.remove('err');
+    }
+    for (i = 0; i < MEM_FIELDS.length; i++) memWireField(f[MEM_FIELDS[i]], ok);
+    if (gDays) memWireField(gDays, ok);
+    box.style.display = 'block';
+    back.classList.add('open');
+    /* Окно выше клавиатуры (v208): хвост visualViewport — в paddingBottom
+     * модалки, снимается при закрытии. Фокуса при открытии не ставим —
+     * клавиатура не выскакивает (как на странице плана, v210). */
+    modalKbWatch(true);
+    ok.onclick = function () { memSave(id, f); };
+    cancel.onclick = function () { closeMemorialModal(); };
+  }
+
+  function closeMemorialModal() {
+    var back = el('modalBack'), input = el('modalInput');
+    var ok = el('modalOk'), cancel = el('modalCancel'), clearBtn = el('modalClear');
+    var box = el('memorialBox');
+    var f = memEls();
+    if (box) box.style.display = 'none';
+    if (f) {
+      for (var i = 0; i < MEM_FIELDS.length; i++) {
+        var e = f[MEM_FIELDS[i]];
+        e.oninput = null;
+        e.onkeydown = null;
+        e.classList.remove('err');
+      }
+    }
+    var gDays = el('memGiftDays');
+    if (gDays) { gDays.oninput = null; gDays.onkeydown = null; gDays.classList.remove('err'); }
+    if (back) { back.classList.remove('open'); back.style.paddingBottom = ''; }
+    modalKbWatch(false);
+    if (ok) { ok.onclick = null; ok.textContent = 'OK'; }
+    if (cancel) { cancel.onclick = null; cancel.style.display = ''; }
+    if (clearBtn) { clearBtn.onclick = null; clearBtn.style.display = 'none'; clearBtn.textContent = 'Очистить'; }
+    if (input) { input.style.display = ''; input.value = ''; }
+  }
+
+  /* Те же значения, что уже в записи? Без изменений мутации нет:
+   * шаг истории и свежий ts не плодятся впустую. */
+  function memSame(rec, patch) {
+    for (var i = 0; i < MEM_FIELDS.length; i++) {
+      var k = MEM_FIELDS[i];
+      if (String(rec[k] == null ? '' : rec[k]) !== String(patch[k] == null ? '' : patch[k])) {
+        return false;
+      }
+    }
+    if (!!rec.giftOn !== !!patch.giftOn) return false;
+    if (rec.giftOn) {
+      var cd = rec.giftDays == null ? '' : String(rec.giftDays);
+      var nd = patch.giftDays == null ? '' : String(patch.giftDays);
+      if (cd !== nd) return false;
+    }
+    return true;
+  }
+
+  function memSave(id, f) {
+    if (!f || !state) return;
+    for (var i = 0; i < MEM_FIELDS.length; i++) f[MEM_FIELDS[i]].classList.remove('err');
+    /* Обязательны фамилия и имя (ответ хозяина 2А): первое не хватающее
+     * поле краснеет, сохранение не проходит. */
+    for (i = 0; i < MEM_REQUIRED.length; i++) {
+      var rk = MEM_REQUIRED[i];
+      if (!String(f[rk].value || '').trim()) { memFlagErr(f[rk]); return; }
+    }
+    /* Полная дата главнее месяца/числа; битая (31.02, 29.02 невисокосного)
+     * — красная рамка, подмены на ММ.ДД нет (FR-108). */
+    var dates = {};
+    for (i = 0; i < MEM_FULLDATE.length; i++) {
+      var dk = MEM_FULLDATE[i];
+      var dv = String(f[dk].value || '').trim();
+      if (dv && !L.normPlanDate(dv)) { memFlagErr(f[dk]); return; }
+      dates[dk] = dv ? L.normPlanDate(dv) : '';
+    }
+    for (i = 0; i < MEM_MONTHDAY.length; i++) {
+      var gk = MEM_MONTHDAY[i];
+      var gv = String(f[gk].value || '').trim();
+      if (gv && !memNormDay(gv)) { memFlagErr(f[gk]); return; }
+      dates[gk] = gv ? memNormDay(gv) : '';
+    }
+    var gOn = el('memGiftOn'), gDays = el('memGiftDays');
+    var giftOn = !!(gOn && gOn.checked);
+    var giftDays = gDays ? String(gDays.value || '').trim() : '';
+    if (giftOn && !giftDays) {
+      /* Пустой срок подарка = 7 дней (ответ хозяина 4А): значение и в
+       * форму, и в запись. */
+      giftDays = '7';
+      if (gDays) gDays.value = '7';
+    }
+    var patch = {
+      short: String(f.short.value || ''),
+      lastName: String(f.lastName.value || ''),
+      firstName: String(f.firstName.value || ''),
+      middleName: String(f.middleName.value || ''),
+      relation: String(f.relation.value || ''),
+      birthDate: dates.birthDate, birthDay: dates.birthDay,
+      deathDate: dates.deathDate, deathDay: dates.deathDay,
+      giftOn: giftOn,
+      giftDays: giftOn ? giftDays : null
+    };
+    var rec = id ? L.getMemorial(state.memorials, id) : null;
+    if (id && !rec) { closeMemorialModal(); return; }
+    if (rec && memSame(rec, patch)) { closeMemorialModal(); return; }
+    var dateChanged = !!rec && (dates.birthDate !== String(rec.birthDate || '') ||
+      dates.birthDay !== String(rec.birthDay || '') ||
+      dates.deathDate !== String(rec.deathDate || '') ||
+      dates.deathDay !== String(rec.deathDay || ''));
+    closeMemorialModal();
+    if (id) {
+      /* FR-111: при правке даты сбрасываем гейт — иначе новая дата не
+       * сработает в этом же окне (v205-паттерн). */
+      if (dateChanged) planGateKey = '';
+      lastAction = 'памятная дата изменена';
+      mutate(function () { L.clarifyMemorial(state.memorials, id, patch); }, 'memorial-edit');
+    } else {
+      lastAction = 'памятная дата создана';
+      mutate(function () { L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');
+    }
   }
 
   /* Черновик поля создания плана — запись на каждый input.
@@ -2281,6 +2559,7 @@
       toggleDoneNow: toggleDoneNow,
       openDuration: openDuration,
       openPlanDate: openPlanDate,
+      openMemorialEdit: openMemorialEdit,
       snapFull: snapFull,
       snapTasks: snapTasks,
       pushUndo: pushUndo,

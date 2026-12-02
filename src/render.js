@@ -61,6 +61,8 @@ function render() {
   /* Страница плана (если открыта) — в ногу с данными: фоновый синк
    * и мутации перерисовывают оба списка одним render(). */
   renderPlanLines();
+  /* Страница памятных дат — та же история (FR-109, T-ANNIV-03b). */
+  renderMemorialLines();
   renderStatus();
   C.updateHistoryButtons();
   /* Подсветка поиска переживает перерисовки (фоновый синк): строка
@@ -645,6 +647,128 @@ function renderPlanLines() {
   try { if (scBox) scBox.scrollTop = sc; } catch (x) {}
 }
 
+/* --- Строки страницы памятных дат (FR-109, T-ANNIV-03b) ---
+ * Живые записи в порядке ближайшей даты (ранние сверху; без дат — внизу;
+ * тай-брейк createdAt, затем id — как у планов v212). Строки СВОИ
+ * (makeMemorialLine): readonly-поле, шильдики, без grip/свайпа/ввода —
+ * правка только модалкой (D7), тап ничего не делает (FR-112). */
+function memDateKey(rec, now) {
+  var s = L.nextMemorialDate(rec, now);
+  if (!s) return 99999999;
+  var n = parseInt(String(s).replace(/\D/g, ''), 10);
+  return isNaN(n) ? 99999999 : n;
+}
+
+function memorialList() {
+  var state = C.getState();
+  var out = [];
+  if (!state || !Array.isArray(state.memorials)) return out;
+  var now = Date.now();
+  for (var i = 0; i < state.memorials.length; i++) {
+    var m = state.memorials[i];
+    if (!m || m.deleted) continue;
+    out.push(m);
+  }
+  out.sort(function (a, b) {
+    var ka = memDateKey(a, now), kb = memDateKey(b, now);
+    if (ka !== kb) return ka - kb;
+    var ca = a.createdAt || 0, cb = b.createdAt || 0;
+    if (ca !== cb) return ca - cb;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+  });
+  return out;
+}
+
+/* Текст нижнего шильдика (FR-109): «сегодня» / «завтра» / «через N дн.»;
+ * ближайшая дата уже ушла в следующий год (nextMemorialDate) и запись в
+ * этом году срабатывала (lastFired) — хвост «✓ в этом году». */
+function memDaysChip(rec, now) {
+  var d = L.memDaysLeft(rec, now);
+  if (d == null) return '';
+  var txt;
+  if (d <= 0) txt = 'сегодня';
+  else if (d === 1) txt = 'завтра';
+  else txt = 'через ' + d + ' дн.';
+  var nd = L.nextMemorialDate(rec, now);
+  if (nd) {
+    var y = parseInt(String(nd).slice(0, 4), 10);
+    var cy = new Date(now).getFullYear();
+    if (y > cy) {
+      var lf = parseInt(rec.lastFired, 10) || 0;
+      if (lf && new Date(lf).getFullYear() === cy) txt += ' ✓ в этом году';
+    }
+  }
+  return txt;
+}
+
+function makeMemorialLine(rec, now) {
+  var div = document.createElement('div');
+  div.className = 'tline';
+  div.setAttribute('data-id', rec.id);
+  div.setAttribute('data-indent', '0');
+  div.setAttribute('data-src', 'memorial');
+  var body = document.createElement('div');
+  body.className = 'tbody';
+  div.appendChild(body);
+  var inp = document.createElement('textarea');
+  inp.className = 'tinput';
+  inp.value = L.memRowText(rec, now);
+  inp.rows = 1;
+  /* Инлайн-правки нет (D7): поле только читается, модалка — по свайпу
+   * вправо (FR-112). Многоточия не рисуем — строка целиком в поле. */
+  inp.readOnly = true;
+  inp.setAttribute('readonly', 'readonly');
+  inp.setAttribute('aria-label', 'Памятная дата');
+  body.appendChild(inp);
+  autosize(inp);
+  /* Нижний шильдик — дни до ближайшей даты. */
+  var dtext = memDaysChip(rec, now);
+  if (dtext) {
+    var dc = document.createElement('span');
+    dc.className = 'memchip';
+    dc.textContent = dtext;
+    dc.setAttribute('aria-label', 'До даты: ' + dtext);
+    body.appendChild(dc);
+    inp.classList.add('has-chip');
+  }
+  /* Верхний — N лет M мес. K дн. с выбранной даты (без года — нет). */
+  var age = L.memElapsed(rec, now);
+  if (age) {
+    var atext = age.years + ' лет ' + age.months + ' мес. ' + age.days + ' дн.';
+    var ac = document.createElement('span');
+    ac.className = 'memchip age';
+    ac.textContent = atext;
+    ac.setAttribute('aria-label', 'С выбранной даты: ' + atext);
+    body.appendChild(ac);
+    inp.classList.add('has-age');
+  }
+  /* Ни grip, ни wireLineDrag/wireLineInput/wireLineSwipe: обработчиков
+   * на строке нет — тап мимо зон свайпа ничего не делает (FR-112). */
+  return div;
+}
+
+function renderMemorialLines() {
+  var state = C.getState();
+  var box = el('memorialLines');
+  if (!box || !state) return;
+  /* Прокрутка страницы памятных дат — как у планов (v198→v200):
+   * innerHTML схлопывает высоту и браузер клампит scrollTop в 0. */
+  var scBox = null, sc = 0;
+  try {
+    scBox = el('memorialScroll') || el('memorialPage');
+    sc = scBox ? (scBox.scrollTop || 0) : 0;
+  } catch (x) { scBox = null; sc = 0; }
+  box.innerHTML = '';
+  var list = memorialList();
+  var now = Date.now();
+  for (var i = 0; i < list.length; i++) box.appendChild(makeMemorialLine(list[i], now));
+  /* Автозамер — строковым путём (autosize: схлоп → scrollHeight → высота,
+   * в конце scrollTop = 0), ПОСЛЕ вставки в DOM — как у строк и планов. */
+  var areas = box.querySelectorAll ? box.querySelectorAll('.tinput') : [];
+  for (var q = 0; q < areas.length; q++) autosize(areas[q]);
+  try { if (scBox) scBox.scrollTop = sc; } catch (x) {}
+}
+
 /* Шапка над клавиатурой: в оверлейном режиме (iOS Safari, часть Android)
  * браузер везёт к полю ВИЗУАЛЬНЫЙ вьюпорт (visualViewport.offsetTop > 0),
  * а липкая шапка привязана к верху РАСКЛАДКИ — и уезжает вверх за экран,
@@ -885,6 +1009,7 @@ var api = {
   init: init,
   render: render,
   renderPlanLines: renderPlanLines,
+  renderMemorialLines: renderMemorialLines,
   renderStatus: renderStatus,
   expandForAnchor: expandForAnchor,
   autosize: autosize,

@@ -2679,3 +2679,231 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
       'состояние кнопок не то же, что у списка и плана');
   });
 });
+
+describe('T-ANNIV-03b: модалка записи и строка памятной даты (FR-108, FR-109, D6, D7)', () => {
+  const iMemStart = appSrc.indexOf('var MEM_FIELDS');
+  const iMemEnd = appSrc.indexOf('function savePlanDraft');
+  const memBlock = appSrc.slice(iMemStart, iMemEnd);
+
+  it('кнопка «＋ Памятная дата»: #memorialBox в общей модалке, прячется инлайн', () => {
+    assert.ok(appSrc.includes('function openMemorialModal() { askMemorial(null); }'),
+      'openMemorialModal не открывает окно');
+    assert.ok(html.includes('id="memorialBox"'), 'нет блока #memorialBox');
+    const iModal = html.indexOf('id="modalBox"');
+    const iBox = html.indexOf('id="memorialBox"');
+    const iOk = html.indexOf('id="modalOk"');
+    assert.ok(iModal !== -1 && iBox > iModal && iBox < iOk,
+      'memorialBox не внутри модалки (между modalBox и modalOk)');
+    assert.ok(/#memorialBox \{ display: none/.test(html), 'блок не спрятан по умолчанию');
+    assert.ok(memBlock.includes("box.style.display = 'block'") &&
+      memBlock.includes("box.style.display = 'none'"),
+      'окно не показывается/не прячется инлайн-стилем (паттерн durCtl/planSetBox)');
+    /* Общее поле модалки спрятано — в окне только поля записи. */
+    assert.ok(memBlock.includes("input.style.display = 'none'"),
+      'поле #modalInput не убрано (в окне только поля записи)');
+    assert.ok(memBlock.includes("ok.textContent = 'Сохранить'") &&
+      memBlock.includes("ok.textContent = 'OK'"),
+      'кнопка не переключается на «Сохранить» и обратно');
+    /* Окно выше клавиатуры (v208), фокуса при открытии нет (v210). */
+    assert.ok(memBlock.includes('modalKbWatch(true)') && memBlock.includes('modalKbWatch(false)'),
+      'нет подъёма окна над клавиатурой');
+    const askBlock = memBlock.slice(memBlock.indexOf('function askMemorial'));
+    assert.ok(!/\.focus\(\)/.test(askBlock), 'фокус при открытии — клавиатура выскакивает сама');
+    /* Черновиков полей нет (решение T-ANNIV-03b): замер — строковый
+     * autosize, записи в localStorage здесь нет — грабли 52/53 мимо. */
+    assert.ok(!/localStorage|requestAnimationFrame/.test(memBlock),
+      'черновик модалки пишется в localStorage / кадровый повтор');
+  });
+
+  it('11 контролов: 9 полей в порядке FR-108 + giftOn + giftDays, обязательные подписаны', () => {
+    const mf = appSrc.match(/var MEM_FIELDS = \[([\s\S]*?)\];/);
+    assert.ok(mf, 'нет MEM_FIELDS');
+    const fields = mf[1].match(/'[^']+'/g).map((s) => s.slice(1, -1));
+    assert.deepEqual(fields, ['short', 'lastName', 'firstName', 'middleName',
+      'birthDate', 'birthDay', 'relation', 'deathDate', 'deathDay'],
+    'порядок полей не по FR-108');
+    const ids = ['memShort', 'memLastName', 'memFirstName', 'memMiddleName',
+      'memBirthDate', 'memBirthDay', 'memRelation', 'memDeathDate', 'memDeathDay',
+      'memGiftOn', 'memGiftDays'];
+    let last = -1;
+    for (const id of ids) {
+      const p = html.indexOf('id="' + id + '"');
+      assert.ok(p !== -1, 'нет контроля ' + id);
+      assert.ok(p > last, id + ' не на своём месте (порядок FR-108)');
+      last = p;
+    }
+    const iBox = html.indexOf('id="memorialBox"');
+    const boxHtml = html.slice(iBox, html.indexOf('</div>', html.indexOf('id="memGiftRow"')));
+    assert.equal((boxHtml.match(/<textarea/g) || []).length, 5, 'текстовых полей не 5');
+    assert.equal((boxHtml.match(/<input/g) || []).length, 6, 'даты и подарок: не 6 входов');
+    /* Обязательные — подписи со звёздочкой (ответ хозяина 2А). */
+    assert.ok(html.includes('<label for="memLastName">Фамилия *</label>'), 'нет подписи «Фамилия *»');
+    assert.ok(html.includes('<label for="memFirstName">Имя *</label>'), 'нет подписи «Имя *»');
+    assert.ok(appSrc.includes("var MEM_REQUIRED = ['lastName', 'firstName']"),
+      'обязательные поля не те');
+    /* Инлайн-полей на странице памятных дат нет (D7). */
+    const pg = html.slice(html.indexOf('<div id="memorialPage">'),
+      html.indexOf('<footer id="memorialStatus">'));
+    assert.ok(!/<input|<textarea/.test(pg), 'на странице есть поля ввода (только модалка)');
+  });
+
+  it('сохранение без lastName/firstName: красная рамка на первом не хватающем, мутации нет', () => {
+    assert.ok(memBlock.includes('if (!String(f[rk].value || \'\').trim()) { memFlagErr(f[rk]); return; }'),
+      'нет проверки обязательных полей');
+    const iReq = memBlock.indexOf('MEM_REQUIRED.length');
+    const iCreate = memBlock.indexOf('L.createMemorial');
+    const iClarify = memBlock.indexOf('L.clarifyMemorial');
+    assert.ok(iReq !== -1 && iCreate > iReq && iClarify > iReq,
+      'обязательные поля проверяются ПОСЛЕ мутации');
+    assert.ok(/function memFlagErr\(inp\) \{[\s\S]{0,200}classList\.add\('err'\)/.test(memBlock),
+      'нет красной рамки err');
+    /* Полная дата: судья normPlanDate, значение — только из него (31.02 и
+     * 29.02 невисокосного → рамка, подмены на ММ.ДД нет). */
+    assert.ok(memBlock.includes('if (dv && !L.normPlanDate(dv)) { memFlagErr(f[dk]); return; }'),
+      'битая полная дата не красит поле');
+    assert.ok(memBlock.includes('dates[dk] = dv ? L.normPlanDate(dv) : \'\';'),
+      'значение полной даты берётся не из normPlanDate');
+    assert.ok(memBlock.includes('if (gv && !memNormDay(gv)) { memFlagErr(f[gk]); return; }'),
+      'битое ММ.ДД не красит поле');
+  });
+
+  it('giftOn с пустым giftDays → 7 (ответ хозяина 4А)', () => {
+    assert.ok(/if \(giftOn && !giftDays\) \{[\s\S]{0,240}giftDays = '7'/.test(memBlock),
+      'нет дефолта 7 дней');
+    assert.ok(memBlock.includes('gDays.value = \'7\''), 'значение не подставлено в форму');
+    assert.ok(memBlock.includes('giftDays: giftOn ? giftDays : null'),
+      'без флага дни не пишутся (FR-107: только при giftOn)');
+  });
+
+  it('маски: ДД.ММ.ГГГГ через fmtExpDigits, ММ.ДД своя (4 цифры), Backspace через точку', () => {
+    assert.ok(appSrc.includes('function fmtMemDayDigits(d)'), 'нет маски ММ.ДД');
+    assert.ok(/d = String\(d == null \? '' : d\)\.replace\(\/\\D\/g, ''\)\.slice\(0, 4\)/.test(appSrc),
+      'ММ.ДД не ограничена 4 цифрами');
+    assert.ok(memBlock.includes('which === \'day\' ? fmtMemDayDigits(before)'),
+      'маска дня не выбирается по типу поля');
+    assert.ok(memBlock.includes('window.EBSettings.fmtExpDigits(before)'),
+      'полная дата не идёт через общий fmtExpDigits');
+    assert.ok(appSrc.includes('function memMaskBackspace(e, inp, which)'),
+      'нет Backspace через авто-точку');
+    assert.ok(memBlock.includes('if (inp.value.charAt(s - 1) !== \'.\') return;'),
+      'Backspace не стирает цифру перед авто-точкой');
+    assert.ok(appSrc.includes('function memNormDay(s)'), 'нет судьи ММ.ДД');
+    assert.ok(/mo < 1 \|\| mo > 12 \|\| d < 1 \|\| d > 31\) return '';/.test(appSrc),
+      'мимо месяца/числа 1..31');
+    /* Цифровая клавиатура и лимиты у дат. */
+    assert.ok(/id="memBirthDate"[^>]*inputmode="numeric"/.test(html) &&
+      /id="memBirthDate"[^>]*maxlength="10"/.test(html), 'нет маски у даты рождения');
+    assert.ok(/id="memDeathDate"[^>]*maxlength="10"/.test(html), 'нет лимита у даты смерти');
+    assert.ok(/id="memBirthDay"[^>]*maxlength="5"/.test(html) &&
+      /id="memBirthDay"[^>]*placeholder="ММ.ДД"/.test(html), 'нет лимита/плейсхолдера у ММ.ДД');
+    /* Красная рамка поля — как у #modalInput. */
+    assert.ok(/\.memfld\.err \{ border-color: #f44336/.test(html), 'нет красной рамки .memfld.err');
+    /* Чужую маску/бейдж дня недели плана не трогаем (там setWdBadge). */
+    assert.ok(!memBlock.includes('setWdBadge') && !memBlock.includes('planDateMaskInput'),
+      'поля записи лезут в маску/бейдж плана');
+  });
+
+  it('строка: формат L.memRowText, readonly, без grip/ввода/свайпа (FR-109, D6)', () => {
+    const iM = rendSrc.indexOf('function makeMemorialLine');
+    assert.ok(iM !== -1, 'нет makeMemorialLine');
+    const mBlock = rendSrc.slice(iM, rendSrc.indexOf('function renderMemorialLines'));
+    assert.ok(mBlock.includes("div.setAttribute('data-src', 'memorial')"), 'нет data-src');
+    assert.ok(mBlock.includes("div.setAttribute('data-indent', '0')"), 'отступ строки не 0');
+    assert.ok(mBlock.includes('L.memRowText(rec, now)'), 'текст строки не из memRowText');
+    assert.ok(mBlock.includes('inp.readOnly = true') &&
+      mBlock.includes("inp.setAttribute('readonly', 'readonly')"), 'поле не readonly');
+    /* Вызовы, не упоминания в комментарии. */
+    assert.ok(!/\b(makeGrip|wireLineDrag|wireLineInput|wireLineSwipe)\(/.test(mBlock),
+      'на строке есть grip/ввод/свайп (их быть не должно)');
+    assert.ok(!mBlock.includes('placeholder'), 'многоточие-плейсхолдер рисуется');
+    /* render() зовёт страницу; автозамер — строковый, после вставки в DOM. */
+    const rBlock = rendSrc.slice(rendSrc.indexOf('function render()'),
+      rendSrc.indexOf('function expandForAnchor'));
+    assert.ok(rBlock.includes('renderMemorialLines();'), 'render не рисует страницу памятных дат');
+    const rlBlock = rendSrc.slice(rendSrc.indexOf('function renderMemorialLines'),
+      rendSrc.indexOf('var lastHeadLift'));
+    const iApp = rlBlock.indexOf('box.appendChild(makeMemorialLine');
+    const iAut = rlBlock.indexOf('autosize(areas[q])');
+    assert.ok(iApp !== -1 && iAut > iApp, 'автозамер идёт не после вставки в DOM');
+    assert.ok(rlBlock.includes('scBox.scrollTop = sc'), 'прокрутка страницы не пинится');
+    assert.ok(rendSrc.includes('renderMemorialLines: renderMemorialLines'), 'нет экспорта');
+  });
+
+  it('шильдики: нижний «через N дн./сегодня/завтра» + «✓ в этом году», верхний возраст', () => {
+    assert.ok(rendSrc.includes('function memDaysChip(rec, now)'), 'нет нижнего шильдика');
+    assert.ok(rendSrc.includes("'сегодня'") && rendSrc.includes("'завтра'") &&
+      rendSrc.includes("'через ' + d + ' дн.'"), 'нет текстов «сегодня/завтра/через N дн.»');
+    assert.ok(rendSrc.includes("txt += ' ✓ в этом году'"), 'нет хвоста «✓ в этом году»');
+    assert.ok(rendSrc.includes('L.memDaysLeft(rec, now)') &&
+      rendSrc.includes('L.nextMemorialDate(rec, now)'), 'дни/год не из logic');
+    assert.ok(/parseInt\(rec\.lastFired, 10\)/.test(rendSrc), 'lastFired не читается');
+    assert.ok(rendSrc.includes('L.memElapsed(rec, now)'), 'нет возраста');
+    assert.ok(rendSrc.includes("age.years + ' лет ' + age.months + ' мес. ' + age.days + ' дн.'"),
+      'верхний шильдик не в том формате, что 4-й сегмент строки');
+    assert.ok(rendSrc.includes("className = 'memchip age'"), 'нет класса возраста');
+    const mBlock = rendSrc.slice(rendSrc.indexOf('function makeMemorialLine'),
+      rendSrc.indexOf('function renderMemorialLines'));
+    assert.ok(mBlock.includes("inp.classList.add('has-chip')") &&
+      mBlock.includes("inp.classList.add('has-age')"), 'классы шильдиков не ставятся');
+    /* CSS: отступ под шильдики, рост поля, тап сквозь маркер. */
+    assert.ok(/\.tline\[data-src="memorial"\] \.tinput\.has-chip \{ padding-right: 164px; \}/.test(html),
+      'нет padding-right под шильдики');
+    assert.ok(/\.tline\[data-src="memorial"\] \.tinput\.has-age \{ min-height: 60px; \}/.test(html),
+      'поле с возрастом не растёт под второй шильдик');
+    assert.ok(/\.memchip \{[\s\S]{0,400}pointer-events: none;/.test(html), 'шильдик ловит тапы');
+  });
+
+  it('порядок строк: по ближайшей дате, тай-брейк createdAt/id, могилы мимо', () => {
+    assert.ok(rendSrc.includes('function memorialList()'), 'нет memorialList');
+    assert.ok(rendSrc.includes('function memDateKey(rec, now)'), 'нет ключа даты');
+    assert.ok(rendSrc.includes('var s = L.nextMemorialDate(rec, now)'), 'ключ не из nextMemorialDate');
+    assert.ok(rendSrc.includes('return 99999999'), 'запись без даты не уходит в конец');
+    const lBlock = rendSrc.slice(rendSrc.indexOf('function memorialList'),
+      rendSrc.indexOf('function memDaysChip'));
+    assert.ok(lBlock.includes('if (ka !== kb) return ka - kb;'), 'нет сортировки по дате');
+    assert.ok(lBlock.includes('if (ca !== cb) return ca - cb;'), 'нет тай-брейка createdAt');
+    assert.ok(lBlock.includes('a.id < b.id'), 'нет тай-брейка id');
+    assert.ok(lBlock.includes('if (!m || m.deleted) continue;'), 'могилы не отфильтрованы');
+  });
+
+  it('создание/правка: один mutate с op, один шаг истории; без изменений — без мутации', () => {
+    assert.ok(memBlock.includes(
+      "mutate(function () { L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');"),
+    'нет создания одним mutate с op');
+    assert.ok(memBlock.includes(
+      "mutate(function () { L.clarifyMemorial(state.memorials, id, patch); }, 'memorial-edit');"),
+    'нет правки одним mutate с op');
+    assert.ok(memBlock.includes('function memSame(rec, patch)'), 'нет дедупа «ничего не изменилось»');
+    assert.ok(/if \(rec && memSame\(rec, patch\)\) \{ closeMemorialModal\(\); return; \}/.test(memBlock),
+      'без изменений мутация всё равно создаётся (лишний шаг истории)');
+    /* FR-111: правка даты сбрасывает гейт (v205-паттерн). */
+    assert.ok(memBlock.includes('if (dateChanged) planGateKey = \'\''),
+      'гейт не сброшен при правке даты записи');
+    assert.ok(memBlock.includes("lastAction = 'памятная дата создана'") &&
+      memBlock.includes("lastAction = 'памятная дата изменена'"), 'нет отметки в статусе');
+  });
+
+  it('openMemorialEdit отдана жестам; обработчики полей снимаются при закрытии', () => {
+    assert.ok(appSrc.includes('openMemorialEdit: openMemorialEdit'),
+      'нет openMemorialEdit в ctx жестов');
+    assert.ok(/function openMemorialEdit\(id\) \{[\s\S]{0,320}L\.getMemorial\(state\.memorials, id\)/.test(appSrc),
+      'правка не проверяет наличие записи');
+    assert.ok(appSrc.includes("on('memorialAddBtn', 'click'"), 'кнопка не через on()');
+    /* Модалка одна: маска/Enter живут до закрытия (паттерн askPlanDate). */
+    assert.ok(memBlock.includes('function memWireField(e, ok)'), 'нет подписки полей');
+    assert.ok(/e\.oninput = function \(\)/.test(memBlock) && /e\.onkeydown = function \(ev\)/.test(memBlock),
+      'обработчики полей не те');
+    assert.ok(/Enter' && !ev\.shiftKey/.test(memBlock), 'Enter не сохраняет (перенос строки)');
+    const cBlock = memBlock.slice(memBlock.indexOf('function closeMemorialModal'),
+      memBlock.indexOf('function memSame'));
+    assert.ok(/e\.oninput = null;\s*e\.onkeydown = null;/.test(cBlock),
+      'обработчики полей не снимаются при закрытии');
+    assert.ok(cBlock.includes("back.style.paddingBottom = ''"), 'хвост клавиатуры не снят');
+    /* Прямых addEventListener на полях нет — только свойства (Safari 15). */
+    assert.ok(!/\.addEventListener\(/.test(memBlock), 'подписка поля не через свойство');
+    /* Предзаполнение при правке и сброс чекбокса подарка. */
+    assert.ok(/e\.value = rec \? String\(rec\[k\] == null \? '' : rec\[k\]\) : '';/.test(memBlock),
+      'нет предзаполнения полей при правке');
+    assert.ok(memBlock.includes('gOn.checked = !!(rec && rec.giftOn)'), 'флаг подарка не читается');
+  });
+});
