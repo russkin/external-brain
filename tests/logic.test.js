@@ -1719,6 +1719,21 @@ describe('памятные даты: модель и слияние (FR-107)', (
     }, patch || {});
   }
 
+  it('removeMemorial: tombstone со свежими ts/updatedAt, живая запись — null', () => {
+    const mems = [];
+    L.createMemorial(mems, { id: 'm1', lastName: 'Иванов', firstName: 'Иван' }, 1000);
+    const r = L.removeMemorial(mems, 'm1', 5000);
+    assert.ok(r, 'запись не удалена');
+    assert.equal(r.deleted, true, 'нет tombstone');
+    assert.equal(r.ts, 5000, 'ts не свежий — LWW-синк воскресит');
+    assert.equal(r.updatedAt, 5000, 'updatedAt не свежий');
+    assert.equal(L.getMemorial(mems, 'm1'), null, 'могила не находится как живая');
+    assert.equal(L.removeMemorial(mems, 'm1', 6000), null, 'повтор — no-op');
+    assert.equal(L.removeMemorial(mems, 'zzz', 1), null, 'нет такой записи');
+    /* Нормализация могилу держит (та же яма, что с задачами). */
+    assert.equal(L.normalizeMemorials(mems)[0].deleted, true);
+  });
+
   it('mergeMemorials: свежая ts побеждает, при равных — локальная', () => {
     const l = [mem({ ts: 100, firstName: 'Лок' })];
     const r = [mem({ ts: 200, firstName: 'Удал' })];

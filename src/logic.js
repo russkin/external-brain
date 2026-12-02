@@ -1526,6 +1526,19 @@ function getMemorial(memorials, id) {
   return null;
 }
 
+/* Удаление записи — tombstone (FR-107/D2, FR-112): свежие ts/updatedAt,
+ * чтобы LWW-синк не воскресил запись с другого устройства — как у задач
+ * (removeTask). Живая запись по id; уже удалённая — null (no-op). */
+function removeMemorial(memorials, id, nowMs) {
+  var m = getMemorial(memorials, id);
+  if (!m) return null;
+  var now = toInt(nowMs, Date.now());
+  m.deleted = true;
+  m.updatedAt = now;
+  m.ts = now;
+  return m;
+}
+
 /* Правка полей записи (FR-108): patch { short, lastName, firstName,
  * middleName, birthDate, birthDay, relation, deathDate, deathDay,
  * giftOn, giftDays, lastFired }. Обязательны lastName+firstName — патч,
@@ -2423,6 +2436,7 @@ var api = {
   restoreMemorialsWithTombstones: restoreMemorialsWithTombstones,
   createMemorial: createMemorial,
   getMemorial: getMemorial,
+  removeMemorial: removeMemorial,
   clarifyMemorial: clarifyMemorial,
   memorialStatusOf: memorialStatusOf,
   memMonthGen: memMonthGen,

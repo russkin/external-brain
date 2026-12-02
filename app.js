@@ -1269,6 +1269,42 @@
     });
   }
 
+  /* Удалить памятную дату кнопкой «✕ Удалить» из свайп-панели (FR-112,
+   * T-ANNIV-04): семантика как у задач (askDeleteTask) — tombstone одной
+   * мутацией op 'memorial-delete' (↩ вернёт), подтверждение именем (запись
+   * без ФИО не бывает — lastName+firstName обязательны, но ветка «сразу»
+   * держится на случай старых данных, как у пустой строки). Сквозной клик
+   * после перерисовки гасится 400 мс (паттерн v151). */
+  function askDeleteMemorial(id) {
+    if (!id || !state) return;
+    var m = L.getMemorial(state.memorials, id);
+    if (!m || m.deleted) return;
+    var who = [];
+    if (m.lastName) who.push(String(m.lastName));
+    if (m.firstName) who.push(String(m.firstName));
+    if (m.middleName) who.push(String(m.middleName));
+    var name = who.join(' ').trim();
+    if (!name) {
+      removeMemorialNow(id);
+      return;
+    }
+    askConfirm('Удалить памятную дату «' + name.slice(0, 80) + '»? Отменить можно стрелкой ↩.').then(function (ok) {
+      if (!ok || !state) return;
+      removeMemorialNow(id);
+    });
+  }
+
+  function removeMemorialNow(id) {
+    mutate(function () {
+      L.removeMemorial(state.memorials, id, Date.now());
+    }, 'memorial-delete');
+    /* Модалка подтверждения съела исходный тап (нового click уже не
+     * будет), но глушим на всякий случай — строка перестроена. */
+    try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
+    lastAction = 'памятная дата удалена';
+    renderStatus();
+  }
+
   /* Удалить выполненные — с подтверждением (кнопка в шапке и в ⚙). */
   function askClearDone() {
     /* Выполненных нет — и корзина, и пункт меню ничего не удаляют:
@@ -2601,6 +2637,7 @@
       wireLineInput: wireLineInput,
       deleteEmptyTask: deleteEmptyTask,
       askDeleteTask: askDeleteTask,
+      askDeleteMemorial: askDeleteMemorial,
       openDuration: openDuration,
       toggleDoneSlide: toggleDoneSlide,
       wireLineSwipe: wireLineSwipe,

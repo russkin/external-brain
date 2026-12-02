@@ -16,7 +16,8 @@
  *   getLastAction, getBoot, updateHistoryButtons, lineTasks, planTasks,
  *   fullList, lineIndent, getCollapsed, isDoneHidden, toggleDoneHidden,
  *   snapFull, pushUndo, wireLineInput, deleteEmptyTask, openDuration,
- *   toggleDoneSlide, wireLineSwipe, wireLineDrag, hasLiveKids, INDENT_STEP —
+ *   toggleDoneSlide, wireLineSwipe, wireLineDrag, hasLiveKids, INDENT_STEP,
+ *   askDeleteTask, askDeleteMemorial —
  *   (planTasks — порядок планов для #planPage, ФАЗА 1).
  *   стабильные ссылки; изменяемое (state, черновик, карта свёрнутых)
  *   только через геттеры. L/INDENT_STEP фиксируются в init.
@@ -742,8 +743,38 @@ function makeMemorialLine(rec, now) {
     body.appendChild(ac);
     inp.classList.add('has-age');
   }
-  /* Ни grip, ни wireLineDrag/wireLineInput/wireLineSwipe: обработчиков
-   * на строке нет — тап мимо зон свайпа ничего не делает (FR-112). */
+  /* Панель свайпа влево (FR-112, T-ANNIV-04): одна красная «✕ Удалить» —
+   * зелёной «Выполнено» у записей нет. Тап — как у кнопок makeLine:
+   * pointerup или click, сдвиг > 12 px — не клик, повтор гасится флагом,
+   * сквозной click — через clickBlocked (паттерн v151). */
+  var del = document.createElement('button');
+  del.className = 'delflag';
+  del.textContent = '✕ Удалить';
+  del.setAttribute('aria-label', 'Удалить памятную дату');
+  (function (id, dl) {
+    var delDownX = 0, delDownY = 0, delDown = false;
+    dl.addEventListener('pointerdown', function (ev) {
+      delDownX = ev.clientX;
+      delDownY = ev.clientY;
+      delDown = true;
+    });
+    function delGo(ev) {
+      if (!delDown) return;
+      delDown = false;
+      if (!ev && clickBlocked()) return;
+      if (ev && (Math.abs(ev.clientX - delDownX) > 12 || Math.abs(ev.clientY - delDownY) > 12)) return;
+      C.askDeleteMemorial(id);
+    }
+    dl.addEventListener('pointerup', delGo);
+    dl.addEventListener('pointercancel', function () { delDown = false; });
+    dl.addEventListener('click', function () { delGo(null); });
+  })(rec.id, del);
+  div.appendChild(del);
+  /* Свайпы — на строке (FR-112): влево панель удаления, вправо модалка
+   * правки записи. Ни grip, ни wireLineDrag/wireLineInput:
+   * перетаскивания и инлайн-правки нет — тап мимо зон свайпа ничего не
+   * делает (ответ хозяина 3Б). */
+  C.wireLineSwipe(div, rec.id);
   return div;
 }
 

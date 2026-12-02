@@ -12,7 +12,8 @@
  *
  * Контекст ctx: L, getState, render, save, mutate, lineIndent, lineTasks,
  *   planTasks, getCollapsed, saveCollapsed, hasLiveKids, toggleCollapse,
- *   toggleDoneNow, openDuration, openPlanDate, snapFull, snapTasks, pushUndo,
+ *   toggleDoneNow, openDuration, openPlanDate, openMemorialEdit, snapFull,
+ *   snapTasks, pushUndo,
  *   updateHistoryButtons, INDENT_STEP, LINES_GAP —
  *   (planTasks — порядок планов для drag на #planPage, ФАЗА 1).
  *   стабильные ссылки; изменяемое (state, черновик, карта свёрнутых)
@@ -127,10 +128,11 @@ function unpinScroll(delay) {
   }
 }
 
-/* Свайп строки справа налево: открыть флаг «Выполнено»; слева направо
- * (вправо): модалка времени задачи, а на строке плана — модалка даты
- * (v205) — НО не если в этом жесте задет раскрытый флаг (тогда возврат
- * вправо только закрывает флаг, swHadFlag).
+/* Свайп строки справа налево: открыть флаг «Выполнено» (у памятной даты —
+ * панель с красной «✕ Удалить»); слева направо (вправо): модалка времени
+ * задачи, на строке плана — модалка даты (v205), на памятной дате —
+ * модалка правки (FR-112) — НО не если в этом жесте задет раскрытый флаг
+ * (тогда возврат вправо только закрывает флаг, swHadFlag).
  * Тап по открытой строке (без сдвига) — закрыть флаг обратно. */
 function wireLineSwipe(div, taskId) {
   var swPid = null, swX0 = 0, swY0 = 0;
@@ -211,9 +213,12 @@ function wireLineSwipe(div, taskId) {
        * не должен вернуть фокус в поле или открыть вторую модалку. */
       div._swBlockUntil = Date.now() + 400;
       /* Строка плана (v205): свайп вправо меняет ДАТУ, а не время —
-       * у плана поле времени не бывает (v197). */
+       * у плана поле времени не бывает (v197). Памятная дата (FR-112):
+       * правка только модалкой (D7) — openMemorialEdit, свои поля записи. */
       if (div.getAttribute && div.getAttribute('data-src') === 'plan') {
         C.openPlanDate(taskId);
+      } else if (div.getAttribute && div.getAttribute('data-src') === 'memorial') {
+        C.openMemorialEdit(taskId);
       } else {
         C.openDuration(taskId);
       }

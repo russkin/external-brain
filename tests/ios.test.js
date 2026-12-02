@@ -2803,7 +2803,7 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
       'поля записи лезут в маску/бейдж плана');
   });
 
-  it('строка: формат L.memRowText, readonly, без grip/ввода/свайпа (FR-109, D6)', () => {
+  it('строка: формат L.memRowText, readonly, без grip/ввода, со свайпом (FR-109, D6, FR-112)', () => {
     const iM = rendSrc.indexOf('function makeMemorialLine');
     assert.ok(iM !== -1, 'нет makeMemorialLine');
     const mBlock = rendSrc.slice(iM, rendSrc.indexOf('function renderMemorialLines'));
@@ -2812,9 +2812,12 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
     assert.ok(mBlock.includes('L.memRowText(rec, now)'), 'текст строки не из memRowText');
     assert.ok(mBlock.includes('inp.readOnly = true') &&
       mBlock.includes("inp.setAttribute('readonly', 'readonly')"), 'поле не readonly');
-    /* Вызовы, не упоминания в комментарии. */
-    assert.ok(!/\b(makeGrip|wireLineDrag|wireLineInput|wireLineSwipe)\(/.test(mBlock),
-      'на строке есть grip/ввод/свайп (их быть не должно)');
+    /* Вызовы, не упоминания в комментарии. Свайп ОСТАЁТСЯ (FR-112,
+     * T-ANNIV-04): панель удаления влево, модалка правки вправо. */
+    assert.ok(!/\b(makeGrip|wireLineDrag|wireLineInput)\(/.test(mBlock),
+      'на строке есть grip/ввод (их быть не должно)');
+    assert.ok(mBlock.includes('C.wireLineSwipe(div, rec.id)'),
+      'свайп на строке не повешен (FR-112)');
     assert.ok(!mBlock.includes('placeholder'), 'многоточие-плейсхолдер рисуется');
     /* render() зовёт страницу; автозамер — строковый, после вставки в DOM. */
     const rBlock = rendSrc.slice(rendSrc.indexOf('function render()'),
@@ -2905,5 +2908,88 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
     assert.ok(/e\.value = rec \? String\(rec\[k\] == null \? '' : rec\[k\]\) : '';/.test(memBlock),
       'нет предзаполнения полей при правке');
     assert.ok(memBlock.includes('gOn.checked = !!(rec && rec.giftOn)'), 'флаг подарка не читается');
+  });
+});
+
+describe('T-ANNIV-04: жесты строк памятных дат (FR-112)', () => {
+  const iM = rendSrc.indexOf('function makeMemorialLine');
+  const mBlock = rendSrc.slice(iM, rendSrc.indexOf('function renderMemorialLines'));
+  const iW = gestSrc.indexOf('function wireLineSwipe');
+  const swBlock = gestSrc.slice(iW, gestSrc.indexOf('function toggleDoneSlide'));
+
+  it('свайп вправо: ветка data-src="memorial" → openMemorialEdit, 400 мс гашение', () => {
+    assert.ok(swBlock.includes("getAttribute('data-src') === 'memorial'"),
+      'нет ветки memorial в wireLineSwipe');
+    assert.ok(swBlock.includes('C.openMemorialEdit(taskId)'),
+      'pointerup не открывает модалку правки записи');
+    assert.ok(swBlock.includes('div._swBlockUntil = Date.now() + 400'),
+      'нет гашения сквозного клика 400 мс после свайпа');
+    const iOpenR = swBlock.indexOf('if (openR)');
+    const iMem = swBlock.indexOf('C.openMemorialEdit(');
+    assert.ok(iOpenR !== -1 && iMem > iOpenR,
+      'модалка правки открывается мимо guard openR (не на pointerup)');
+    assert.equal((swBlock.match(/C\.openMemorialEdit\(/g) || []).length, 1,
+      'модалка правки открывается в нескольких местах (двойное открытие)');
+    assert.ok(appSrc.includes('openMemorialEdit: openMemorialEdit'),
+      'модалка правки не отдана жестам');
+    /* Та же модалка, что создание («теми же полями»): askMemorial(id). */
+    assert.ok(/function openMemorialEdit\(id\) \{[\s\S]{0,240}askMemorial\(id\)/.test(appSrc),
+      'правка идёт не через общую модалку записи');
+    assert.ok(!rendSrc.includes('openMemorialEdit'),
+      'модалка правки открывается не только свайпом вправо (тап — no-op)');
+  });
+
+  it('свайп влево: панель с красной «✕ Удалить» → askDeleteMemorial', () => {
+    assert.ok(mBlock.includes("del.className = 'delflag'"), 'нет кнопки удаления в панели');
+    assert.ok(mBlock.includes("del.textContent = '✕ Удалить'"), 'текст кнопки не «✕ Удалить»');
+    assert.ok(mBlock.includes("aria-label', 'Удалить памятную дату"), 'нет подсказки у кнопки');
+    assert.ok(mBlock.includes('C.askDeleteMemorial(id)'), 'кнопка не зовёт удаление');
+    assert.ok(mBlock.includes('clickBlocked()'), 'сквозной click кнопки не гасится');
+    assert.ok(mBlock.includes('C.wireLineSwipe(div, rec.id)'),
+      'свайп (панель влево / модалка вправо) не повешен на строку');
+    /* Панель под одну кнопку: зелёной «Выполнено» у записей нет. */
+    assert.ok(html.includes('.tline[data-src="memorial"].swiped .tbody'),
+      'нет своего сдвига панели у памятной даты');
+    assert.ok(/\.tline\[data-src="memorial"\] \.delflag \{ right: 6px/.test(html),
+      'кнопка не у правого края (дыра под несуществующую зелёную)');
+  });
+
+  it('askDeleteMemorial: tombstone + история + 400 мс блок клика, подтверждение', () => {
+    assert.ok(appSrc.includes('function askDeleteMemorial(id)'), 'нет askDeleteMemorial');
+    assert.ok(appSrc.includes('askDeleteMemorial: askDeleteMemorial'),
+      'удаление не отдано отрисовке');
+    assert.ok(/mutate\(function \(\) \{\s*L\.removeMemorial\(state\.memorials, id, Date\.now\(\)\);?\s*\}, 'memorial-delete'\)/.test(appSrc),
+      'удаление не tombstone одной мутацией op memorial-delete (история ↩)');
+    assert.ok(/function removeMemorialNow[\s\S]{0,400}_ebUIClickBlocked/.test(appSrc),
+      'сквозной клик после удаления не гасится 400 мс (паттерн v151)');
+    assert.ok(/function removeMemorialNow[\s\S]{0,400}lastAction/.test(appSrc),
+      'нет отметки действия в статусе');
+    assert.ok(/Удалить памятную дату/.test(appSrc),
+      'нет подтверждения удаления (семантика askDeleteTask)');
+    assert.ok(logicSrc.includes('function removeMemorial(memorials, id, nowMs)'),
+      'нет removeMemorial в src/logic.js');
+    assert.ok(logicSrc.includes('removeMemorial: removeMemorial'),
+      'removeMemorial не экспортирован');
+    assert.ok(logicSrc.includes("operation === 'memorial-delete'"),
+      'целостность не знает op memorial-delete (FR-107/D5)');
+  });
+
+  it('тап по строке — no-op: правка только свайпом вправо (ответ 3Б)', () => {
+    assert.ok(!mBlock.includes('div.addEventListener'),
+      'на строке свой обработчик тапа (открыл бы модалку/фокус)');
+    assert.ok(!mBlock.includes('openMemorialEdit') && !mBlock.includes('askMemorial('),
+      'тап открывает модалку правки напрямую');
+    assert.ok(!mBlock.includes('placeholder'), 'многоточие-плейсхолдер рисуется');
+  });
+
+  it('drag отсутствует: grip/wireLineDrag не вешаются, коробка жестам неизвестна', () => {
+    assert.ok(!/\b(makeGrip|wireLineDrag)\(/.test(mBlock),
+      'на строке памятной даты есть grip/drag');
+    assert.ok(!gestSrc.includes('memorialLines'),
+      'жесты знают #memorialLines (drag/каркас/посадка)');
+    assert.ok(!gestSrc.includes('memorialScroll'),
+      'краевой автоскролл жеста целятся в скроллер страницы памятных дат');
+    assert.ok(mBlock.includes('C.wireLineSwipe(div, rec.id)'),
+      'свайп — единственная жестовая подписка строки');
   });
 });
