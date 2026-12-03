@@ -1833,19 +1833,22 @@
     setWdBadge(inp);
   }
 
-  /* --- Срабатывание планов (ФАЗА 2, FR-97–98) ---
+  /* --- Срабатывание: планы и памятные даты (ФАЗА 2, FR-97–98, FR-111) ---
    * Локальный шедулер: boot, возврат на вкладку, сеть, тик 60 сек и
    * каждая правка (save). Работает без сети и ключа. Откладывается до
    * спокойного состояния — не посреди жеста или открытой модалки.
-   * Детект (L.planDueTasks) читается ПО ЗАМЫКАНИЮ state внутри mutate
-   * (FR-98): между решением и применением ничего не асинхронно, но
-   * свежий взгляд внутри mutate страхует от подмены состояния.
-   * Дочка (FR-98): последней в ветке целевой, слот как у Enter,
-   * планFired — той же точкой истории (↩ отменяет). */
+   * Детект (L.dueAll: планы + даты + подарки) читается ПО ЗАМЫКАНИЮ
+   * state внутри mutate (FR-98): между решением и применением ничего не
+   * асинхронно, но свежий взгляд внутри mutate страхует от подмены
+   * состояния. Дочка (FR-98/FR-111): последней в ветке целевой, слот как
+   * у Enter, огонь (planFired / lastFired) — той же точкой истории
+   * (↩ отменяет и дочку, и отметку). */
 
   /* Ключ гейта: показали модалку один раз на это событие (список id
-   * сработавших); сброс — смена целевой. Память, не переживает
-   * перезагрузку — после неё planFired уже стоит, срабатывания нет. */
+   * сработавших, планов и памятных дат); сброс — смена целевой и правка
+   * даты события (v205-паттерн, FR-111). Память, не переживает
+   * перезагрузку — после неё planFired/lastFired уже стоит, срабатывания
+   * нет. */
   var planGateKey = '';
   var planTimer = null;
 
@@ -1864,22 +1867,24 @@
     }, ms || 0);
   }
 
-  /* Ситуация срабатывания (только чтение): ждущие + цель. null —
-   * нечего делать. targetOk=false — ждущие есть, но цели нет/она бита:
-   * по FR-99 планы ждут, мутируем только при РАБОЧЕЙ цели (иначе
-   * каждый тик писал бы state вхолостую). Планы, у которых нечем
-   * делать дочку (пустое имя — мусор данных), выкидываем сразу:
-   * иначе mutate нашёл бы работу пустой и save заводил бы вечную
-   * петлю проверка→save→проверка. */
+  /* Ситуация срабатывания (только чтение): единый список due-событий
+   * (L.dueAll: планы + памятные даты + подарки) + цель. null — нечего
+   * делать. targetOk=false — ждущие есть, но цели нет/она бита: по FR-99
+   * события ждут, мутируем только при РАБОЧЕЙ цели (иначе каждый тик
+   * писал бы state вхолостую). События, у которых нечем делать дочку
+   * (пустое имя — мусор данных), выкидываем сразу через диспетчер
+   * fireChildTitle: иначе mutate нашёл бы работу пустой и save заводил бы
+   * вечную петлю проверка→save→проверка. */
   function planFireRead() {
     if (!state || !state.settings) return null;
-    var all = L.planDueTasks(state.tasks, state.settings, Date.now());
+    var now = Date.now();
+    var all = L.dueAll(state.tasks, state.memorials, state.settings, now);
     var due = [];
     for (var i = 0; i < all.length; i++) {
-      var p = all[i];
-      if (!p) continue;
-      if (!L.planChildTitle(p.title, p.planDate)) continue;
-      due.push(p);
+      var item = all[i];
+      if (!item) continue;
+      if (!L.fireChildTitle(item, now)) continue;
+      due.push(item);
     }
     if (!due.length) return null;
     var tid = String(state.settings.planTargetId || '');
@@ -1909,15 +1914,16 @@
   function checkPlanFires() {
     if (!state) return;
     /* Сначала «есть работа» — и только потом ожидание: иначе тихий
-     * 400-мс опрос крутится, когда планов не ждёт. */
+     * 400-мс опрос крутится, когда планов и дат не ждёт. */
     var pre = planFireRead();
     if (!pre) return;
     if (!planQuiet()) { schedulePlanCheck(400); return; }
-    /* Краевой FR-99 (фаза 3): планы due, но целевая бита — ждущие
+    /* Краевой FR-99 (фаза 3): события due, но целевая бита — ждущие
      * получают одно окно на событие (гейт с префиксом edge:). */
     if (!pre.targetOk) { planEdgeGate(pre); return; }
     var created = [];
     var firedIds = [];
+    var planN = 0, memN = 0;
     var now = Date.now();
     mutate(function () {
       var q = planFireRead();
@@ -1925,29 +1931,46 @@
       var target = q.target;
       var tInd = lineIndent(target);
       for (var i = 0; i < q.due.length; i++) {
-        var p = q.due[i];
-        if (!p || p.deleted || p.planFired) continue;
+        var item = q.due[i];
+        if (!item) continue;
+        /* Памятная дата — обёртка { mem, event }; план — сама задача. */
+        var mrec = item.mem && typeof item.mem === 'object' ? item.mem : null;
+        if (mrec) { if (mrec.deleted) continue; }
+        else if (item.deleted || item.planFired) continue;
+        var title = L.fireChildTitle(item, now);
+        if (!title) continue;
         var prevId = planBranchLastId(target.id);
         if (!prevId) continue;
-        var child = insertTaskAfter(prevId, L.planChildTitle(p.title, p.planDate),
-          L.planChildIndent(tInd), now, false);
+        var child = insertTaskAfter(prevId, title, L.planChildIndent(tInd),
+          now, false);
         if (!child) continue;
-        /* Огонь. Дочка уже построена по СТАРОЙ дате (см. выше), дальше
-         * либо перевооружаем (повтор v213: nextPlanDate строго после
-         * сегодняшнего дня — пропущенные за простой не плодят дочек,
-         * Вариант А), либо гасим план до ручной перестановки. */
-        var rp = L.getRepeat(p);
-        if (rp) {
-          var np = L.nextPlanDate(p.planDate, rp, now);
-          if (np) { p.planDate = np; p.planFired = 0; }
-          else p.planFired = now; // битый/исчерпанный повтор — гасим
+        if (mrec) {
+          /* Памятная дата/подарок (FR-111): дочка по шаблону диспетчера,
+           * огонь — L.fireMemorial (lastFired = now: обновление без
+           * обнуления, защита от дубля; следующий год считает
+           * nextMemorialDate сам — дату в запись не пишем, NG-17). */
+          L.fireMemorial(mrec, now);
+          memN++;
         } else {
-          p.planFired = now;
+          var p = item;
+          /* Огонь плана. Дочка уже построена по СТАРОЙ дате (см. выше),
+           * дальше либо перевооружаем (повтор v213: nextPlanDate строго
+           * после сегодняшнего дня — пропущенные за простой не плодят
+           * дочек, Вариант А), либо гасим до ручной перестановки. */
+          var rp = L.getRepeat(p);
+          if (rp) {
+            var np = L.nextPlanDate(p.planDate, rp, now);
+            if (np) { p.planDate = np; p.planFired = 0; }
+            else p.planFired = now; // битый/исчерпанный повтор — гасим
+          } else {
+            p.planFired = now;
+          }
+          p.ts = now;
+          p.updatedAt = now;
+          planN++;
         }
-        p.ts = now;
-        p.updatedAt = now;
         created.push(child.title);
-        firedIds.push(p.id);
+        firedIds.push(mrec ? mrec.id : item.id);
       }
       if (!created.length) return;
       /* Цель должна дочку показать: свёрнутая группа — развернуть,
@@ -1957,8 +1980,17 @@
       render();
     }, 'plan');
     if (!created.length) return;
-    lastAction = created.length === 1 ?
-      'план сработал' : 'планов сработало: ' + created.length;
+    /* Отметка в статусе: только планы / только даты — своими словами,
+     * смешанное — оба счётчика (FR-111). */
+    if (planN && memN) {
+      lastAction = 'сработало: планов ' + planN + ', памятных дат ' + memN;
+    } else if (memN) {
+      lastAction = memN === 1 ? 'напоминание сработало'
+        : 'напоминаний сработало: ' + memN;
+    } else {
+      lastAction = planN === 1 ? 'план сработал'
+        : 'планов сработало: ' + planN;
+    }
     renderStatus();
     var key = firedIds.slice().sort().join('|');
     if (key && key !== planGateKey) {
@@ -1967,10 +1999,11 @@
     }
   }
 
-  /* Модалка о сработавших планах (FR-98): одна на событие, список
-   * ВСЕХ новых дочек, кнопка «Закрыть». Тексты экранируем — заголовки
-   * приходят из задач. Закрытие возвращает кнопки под askText/askConfirm
-   * (паттерн askInfo) и перепроверяет ждущие. */
+  /* Модалка о сработавших планах и памятных датах (FR-98/FR-111): одна
+   * на событие, список ВСЕХ новых дочек (смешанный), кнопка «Закрыть».
+   * Тексты экранируем — заголовки приходят из задач/записей. Закрытие
+   * возвращает кнопки под askText/askConfirm (паттерн askInfo) и
+   * перепроверяет ждущие. */
   function askPlanNotify(titles) {
     var back = el('modalBack'), text = el('modalText'), input = el('modalInput');
     var ok = el('modalOk'), cancel = el('modalCancel'), clearBtn = el('modalClear');
@@ -1979,7 +2012,7 @@
       return String(s == null ? '' : s).replace(/&/g, '&amp;')
         .replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-    var html = 'Сработали планы:<br>';
+    var html = 'Сработали планы и памятные даты:<br>';
     for (var i = 0; i < titles.length; i++) {
       html += '— ' + esc(titles[i]) + (i < titles.length - 1 ? '<br>' : '');
     }

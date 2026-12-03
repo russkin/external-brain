@@ -1883,6 +1883,46 @@ function fireChildTitle(item, nowMs) {
   return planChildTitle(item.title, item.planDate);
 }
 
+/* Огонь памятной даты (FR-111): lastFired = now — обновление, НЕ
+ * обнуление (как planFired у плана с повтором): защита от дубля в этом
+ * окне, а следующий год считает nextMemorialDate сам (NG-17, дату в
+ * запись не пишем). Свежие ts/updatedAt — синк и LWW. Могила/мусор —
+ * null (дочку не строим). */
+function fireMemorial(rec, nowMs) {
+  if (!rec || typeof rec !== 'object' || rec.deleted) return null;
+  var now = toInt(nowMs, Date.now());
+  rec.lastFired = now;
+  rec.ts = now;
+  rec.updatedAt = now;
+  return rec;
+}
+
+/* Единый список due-событий (FR-111): планы (planDueTasks — планы идут
+ * самими задачами, диспетчер читает title/planDate) + памятные даты
+ * (memDueKind → 'birth'|'death') + подарки (memGiftDue → 'gift') в
+ * обёртке { mem, event } для fireChildTitle. Общий порог часа
+ * planFireHour на ВЕСЬ проход — до порога не срабатывает ничего.
+ * Порядок стабильный: планы (порядок tasks), затем записи (порядок
+ * memorials); у записи главное событие раньше подарка — одновременно
+ * они не due (окно подарка 1..giftDays дней, день — уже главный повод).
+ * Дублей нет: planFired у планов, lastFired у записей считают сами
+ * memDueKind/memGiftDue. */
+function dueAll(tasks, memorials, settings, nowMs) {
+  var now = toInt(nowMs, Date.now());
+  var hour = 5;
+  if (settings && typeof settings === 'object') hour = normFireHour(settings.planFireHour);
+  if (new Date(now).getHours() < hour) return [];
+  var out = planDueTasks(tasks, settings, now);
+  if (!Array.isArray(memorials)) return out;
+  for (var i = 0; i < memorials.length; i++) {
+    var m = memorials[i];
+    if (!m || m.deleted) continue;
+    var kind = memDueKind(m, now);
+    if (kind) out.push({ mem: m, event: kind });
+    else if (memGiftDue(m, now)) out.push({ mem: m, event: 'gift' });
+  }
+  return out;
+}
 
 /* --- Целостность данных (FR-105) ---
  * Свои счётчики (НЕ stats/todoCount — те исключают пустые строки и планы):
@@ -2452,6 +2492,8 @@ var api = {
   memGiftDue: memGiftDue,
   memStats: memStats,
   fireChildTitle: fireChildTitle,
+  fireMemorial: fireMemorial,
+  dueAll: dueAll,
   integrityStatusOf: integrityStatusOf,
   mergeTask: mergeTask,
   mergeTasks: mergeTasks,

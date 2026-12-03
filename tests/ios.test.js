@@ -2194,10 +2194,12 @@ describe('планирование ФАЗА 1: страница плана (FR-9
   it('детект внутри mutate, дочка последней, планFired, разворот цели', () => {
     var iM = appSrc.indexOf('mutate(function () {\n      var q = planFireRead();');
     assert.ok(iM !== -1, 'детект не внутри mutate (pull подменит цель/дату)');
-    var mBlock = appSrc.slice(iM, appSrc.indexOf('lastAction = created.length', iM));
+    var mBlock = appSrc.slice(iM, appSrc.indexOf('lastAction', iM));
     assert.ok(/planBranchLastId\(target\.id\)/.test(mBlock), 'дочка не последняя в ветке');
-    assert.ok(/insertTaskAfter\(prevId, L\.planChildTitle\(p\.title, p\.planDate\)/.test(mBlock),
+    assert.ok(/insertTaskAfter\(prevId, title, L\.planChildIndent\(tInd\)/.test(mBlock),
       'посадка дочки не через insertTaskAfter');
+    assert.ok(/L\.fireChildTitle\(item, now\)/.test(mBlock),
+      'заголовок дочки не через диспетчер fireChildTitle');
     assert.ok(/L\.planChildIndent\(tInd\)/.test(mBlock), 'отступ дочки не min(indent+1, 8)');
     /* Огонь v213: повтор гасит nextPlanDate (сдвиг/перевооружение), без
      * повтора — до ручной перестановки; метки ts ставятся после. */
@@ -2208,6 +2210,14 @@ describe('планирование ФАЗА 1: страница плана (FR-9
       'план без повтора не гасится до ручной перестановки');
     assert.ok(/p\.planFired = now;[\s\S]{0,200}p\.ts = now;\s*p\.updatedAt = now;/.test(mBlock),
       'метки ts не после огня');
+    /* T-ANNIV-05 (FR-111): памятная дата в ТОМ ЖЕ mutate — дочка и
+     * огонь одной мутацией, ↩ снимает оба. lastFired обновляется
+     * (L.fireMemorial), не обнуляется. */
+    assert.ok(/L\.fireMemorial\(mrec, now\)/.test(mBlock),
+      'огонь памятной даты не в этой же мутации');
+    assert.ok(/if \(mrec\)/.test(mBlock) && /mrec \? mrec\.id : item\.id/.test(mBlock),
+      'события не различаются по типу (план/дата) в гейте');
+    assert.ok(!/lastFired = 0/.test(mBlock), 'lastFired обнуляется при огне');
     assert.ok(/collapsed\[target\.id\]/.test(mBlock), 'свёрнутая цель не разворачивается');
     assert.ok(/expandForAnchor\(target\.id, tInd\)/.test(mBlock), 'предки цели не разворачиваются');
     assert.ok(/if \(!pre\) return;/.test(appSrc), 'нет раннего выхода без ждущих');
@@ -2216,17 +2226,18 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     var pre = appSrc.slice(appSrc.indexOf('function planFireRead'), appSrc.indexOf('function planBranchLastId'));
     assert.ok(/target\.status !== 'done'/.test(pre) && /L\.isPlanned\(target\)/.test(pre),
       'битая цель (выполнена/плановая) не задерживает проверку');
-    assert.ok(/planDueTasks\(state\.tasks, state\.settings/.test(pre),
-      'порог берётся не из state.settings');
-    assert.ok(/if \(!L\.planChildTitle\(p\.title, p\.planDate\)\) continue;/.test(pre),
-      'план без имени не выкинут из ждущих — вечная петля проверка→безрезультатная мутация→save');
+    assert.ok(/dueAll\(state\.tasks, state\.memorials, state\.settings/.test(pre),
+      'порог/события не из state (dueAll: планы + memorials)');
+    assert.ok(/if \(!L\.fireChildTitle\(item, now\)\) continue;/.test(pre),
+      'событие без имени не выкинуто из ждущих — вечная петля проверка→безрезультатная мутация→save');
   });
 
   it('уведомление: одна кнопка «Закрыть», гейт на событие, список экранирован', () => {
     assert.ok(/function askPlanNotify\(titles\)/.test(appSrc), 'нет askPlanNotify');
     assert.ok(/ok\.textContent = 'Закрыть';/.test(appSrc), 'кнопка не «Закрыть»');
-    assert.ok(/var html = 'Сработали планы:<br>';[\s\S]{0,500}text\.innerHTML = html;/.test(appSrc),
-      'список дочек не собирается в одну модалку');
+    /* FR-111: общий заголовок (планы + памятные даты), смешанный список. */
+    assert.ok(/var html = 'Сработали планы и памятные даты:<br>';[\s\S]{0,500}text\.innerHTML = html;/.test(appSrc),
+      'заголовок окна не общий (FR-111) или список не собирается в одну модалку');
     assert.ok(/\.replace\(\/&\/g, '&amp;'\)/.test(appSrc),
       'тексты дочек не экранируются перед innerHTML');
     assert.ok(/planGateKey/.test(appSrc), 'нет гейта');
@@ -2991,5 +3002,64 @@ describe('T-ANNIV-04: жесты строк памятных дат (FR-112)', (
       'краевой автоскролл жеста целятся в скроллер страницы памятных дат');
     assert.ok(mBlock.includes('C.wireLineSwipe(div, rec.id)'),
       'свайп — единственная жестовая подписка строки');
+  });
+});
+
+describe('T-ANNIV-05: единый проход срабатывания (FR-111)', () => {
+  it('dueAll + диспетчер в обоих call-site, прямых planChildTitle нет', () => {
+    assert.ok(logicSrc.includes('function dueAll(tasks, memorials, settings, nowMs)'),
+      'нет dueAll в src/logic.js');
+    assert.ok(logicSrc.includes('dueAll: dueAll'), 'dueAll не экспортирован');
+    assert.ok(logicSrc.includes('fireMemorial: fireMemorial'),
+      'fireMemorial не экспортирован');
+    var pre = appSrc.slice(appSrc.indexOf('function planFireRead'),
+      appSrc.indexOf('function planBranchLastId'));
+    assert.ok(/L\.dueAll\(state\.tasks, state\.memorials, state\.settings, now\)/.test(pre),
+      'planFireRead не читает единый список dueAll');
+    assert.ok(/L\.fireChildTitle\(item, now\)/.test(pre),
+      'фильтр ждущих не через диспетчер fireChildTitle');
+    assert.ok(!appSrc.includes('planChildTitle'),
+      'прямые вызовы planChildTitle остались в app.js (диспетчер обязателен)');
+    /* Оба call-site диспетчера: фильтр в planFireRead и создание дочки. */
+    var calls = appSrc.match(/L\.fireChildTitle\(item, now\)/g) || [];
+    assert.equal(calls.length, 2, 'диспетчер должен быть в фильтре и в создании дочки');
+  });
+
+  it('порог часа planFireHour общий на весь проход (FR-111)', () => {
+    assert.ok(/if \(new Date\(now\)\.getHours\(\) < hour\) return \[\];/.test(logicSrc),
+      'нет общего порога часа в dueAll');
+    assert.ok(/planDueTasks\(tasks, settings, now\)/.test(logicSrc),
+      'dueAll не собирает планы через planDueTasks');
+  });
+
+  it('lastAction: только планы / только даты / смешанное', () => {
+    assert.ok(appSrc.includes("'план сработал'"), 'нет отметки для одного плана');
+    assert.ok(appSrc.includes("'планов сработало: ' + planN"), 'нет отметки для планов');
+    assert.ok(appSrc.includes("'напоминание сработало'"),
+      'нет отметки для одного напоминания');
+    assert.ok(appSrc.includes("'напоминаний сработало: ' + memN"),
+      'нет отметки для напоминаний');
+    assert.ok(appSrc.includes("'сработало: планов ' + planN + ', памятных дат ' + memN"),
+      'нет смешанной отметки');
+  });
+
+  it('будильники триггеров будят общий проход', () => {
+    assert.ok(/planCheck: function \(\) \{ schedulePlanCheck\(0\); \}/.test(appSrc),
+      'триггерам не отдан будильник');
+    assert.ok(/function checkPlanFires\(\)/.test(appSrc) && /L\.dueAll\(/.test(appSrc),
+      'checkPlanFires не расширен до dueAll');
+    /* Мемориалы едут на тех же будильниках: отдельного прохода нет. */
+    assert.ok(!/memorialCheck|checkMemorials/.test(appSrc) &&
+      !/memorialCheck|checkMemorials/.test(trigSrc),
+      'заведён отдельный проход памятных дат (должен жить в checkPlanFires)');
+  });
+
+  it('гейт общий: edge-окно и сброс при правке даты записи (FR-111)', () => {
+    assert.ok(/if \(key && key !== planGateKey\)/.test(appSrc),
+      'гейт на событие не общий');
+    assert.ok(/if \(dateChanged\) planGateKey = '';/.test(appSrc),
+      'правка даты памятной даты не сбрасывает гейт');
+    assert.ok(/if \(!pre\.targetOk\) \{ planEdgeGate\(pre\); return; \}/.test(appSrc),
+      'краевое окно FR-99 не на общий список');
   });
 });

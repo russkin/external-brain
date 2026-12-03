@@ -2083,7 +2083,7 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     for (const n of ['clarifyMemorial', 'getMemorial', 'nextMemorialDate',
       'memAge', 'memYearsSince', 'memElapsed', 'memDaysLeft', 'memMonthGen',
       'memRowText', 'memChildTitle', 'giftChildTitle', 'memDueKind',
-      'memGiftDue', 'memStats', 'fireChildTitle']) {
+      'memGiftDue', 'memStats', 'fireChildTitle', 'fireMemorial', 'dueAll']) {
       assert.equal(typeof L[n], 'function', 'нет экспорта ' + n);
     }
   });
@@ -2392,6 +2392,110 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.equal(L.fireChildTitle(undefined), '', 'undefined — пусто');
     assert.equal(L.fireChildTitle('мусор'), '', 'строка — пусто');
     assert.equal(L.fireChildTitle({}), '', 'пустой объект — пусто');
+  });
+
+  it('fireMemorial: огонь — lastFired = now (обновление, не обнуление)', () => {
+    const r = mem({ lastFired: 500 });
+    const out = L.fireMemorial(r, 1000);
+    assert.equal(out, r, 'возвращает ту же запись');
+    assert.equal(r.lastFired, 1000, 'lastFired = now');
+    assert.equal(r.ts, 1000, 'свежий ts для синка');
+    assert.equal(r.updatedAt, 1000);
+    /* Повторный огонь двигает вперёд, НЕ обнуляет (в отличие от
+     * planFired у плана с повтором): ноль открыл бы дубль в этом же окне. */
+    L.fireMemorial(r, 2000);
+    assert.equal(r.lastFired, 2000);
+    assert.notEqual(r.lastFired, 0);
+    assert.equal(L.fireMemorial(mem({ deleted: true }), 1000), null, 'могила — null');
+    assert.equal(L.fireMemorial(null, 1000), null, 'null — null');
+    assert.equal(L.fireMemorial('мусор', 1000), null, 'строка — null');
+  });
+
+  it('dueAll: единый список планов, дат и подарков (FR-111)', () => {
+    const day = localMs(2026, 12, 25, 12, 0);
+    /* Общий порог часа planFireHour на ВЕСЬ проход: до порога не
+     * срабатывает ничего — ни планы, ни даты. */
+    assert.deepEqual(L.dueAll([], [], {}, localMs(2026, 12, 25, 4, 0)), [],
+      'до 05:00 — тишина');
+    assert.deepEqual(L.dueAll([], [], { planFireHour: 9 }, localMs(2026, 12, 25, 8, 0)), [],
+      'свой порог часа');
+    const tasks = [{ id: 'p', title: 'Купить', status: 'todo',
+      planDate: '25.12.2026', planFired: 0, indent: 0, createdAt: 1, ts: 1 }];
+    const birth = mem({ id: 'm1', birthDate: '25.12.1959' });
+    const death = mem({ id: 'm2', birthDate: '', deathDate: '25.12.2016' });
+    const out = L.dueAll(tasks, [birth, death], {}, day);
+    assert.equal(out.length, 3, 'план + две записи');
+    assert.equal(out[0].title, 'Купить', 'план — сама задача (без обёртки)');
+    assert.equal(out[1].event, 'birth', 'день рождения → birth');
+    assert.equal(out[1].mem.id, 'm1');
+    assert.equal(out[2].event, 'death', 'годовщина смерти → death');
+    assert.equal(out[2].mem.id, 'm2');
+    /* Диспетчер по элементам списка даёт нужные шаблоны. */
+    assert.ok(L.fireChildTitle(out[0], day).startsWith('Купить (25.12.2026)'));
+    assert.ok(L.fireChildTitle(out[1], day)
+      .startsWith('Поздравить с днём рождения '), 'birth → «Поздравить»');
+    assert.ok(L.fireChildTitle(out[2], day).startsWith('Упомянуть '), 'death → «Упомянуть»');
+    /* Пустые/битые массивы. */
+    assert.deepEqual(L.dueAll([], undefined, {}, day), [], 'нет memorials — только планы');
+    assert.deepEqual(L.dueAll(undefined, [], {}, day), [], 'нет tasks — пусто');
+    assert.deepEqual(L.dueAll(null, null, null, day), [], 'мусор — пусто');
+    /* Могилы и сработавшие в список не попадают. */
+    assert.deepEqual(L.dueAll([], [mem({ id: 'z', deleted: true, birthDate: '25.12.2000' })],
+      {}, day), [], 'могила не due');
+    assert.deepEqual(L.dueAll([], [mem({ id: 'z', birthDate: '25.12.1959',
+      lastFired: day })], {}, day), [], 'в этом году уже сработала');
+    const fired = tasks[0];
+    fired.planFired = day;
+    assert.deepEqual(L.dueAll([fired], [], {}, day), [], 'сработавший план не due');
+  });
+
+  it('dueAll: подарок за giftDays дней, death-поля его отменяют (acceptance)', () => {
+    /* 18.12 → 25.12 = 7 дней: окно подарка (пустой giftDays = 7);
+     * birthDay хранится как ММ.ДД (FR-107), т.е. 12.25. */
+    const win = localMs(2026, 12, 18, 12, 0);
+    const g = mem({ id: 'g1', birthDate: '', birthDay: '12.25', giftOn: true });
+    const out = L.dueAll([], [g], {}, win);
+    assert.equal(out.length, 1, 'за 7 дней подарок пора');
+    assert.equal(out[0].event, 'gift');
+    assert.ok(L.fireChildTitle(out[0], win)
+      .startsWith('Выбрать подарок для '), 'подарок → «Выбрать подарок»');
+    /* Раньше окна (8 дней) — тишина; в день главного повода подарок
+     * не due (days < 1) — его делает memDueKind отдельным событием. */
+    assert.deepEqual(L.dueAll([], [g], {}, localMs(2026, 12, 17, 12, 0)), [],
+      'за 8 дней — рано');
+    assert.equal(L.dueAll([], [g], {}, localMs(2026, 12, 25, 12, 0))[0].event, 'birth',
+      'в день — главный повод, не подарок');
+    /* Death-поля: подарка нет никогда — в окне due только годовщина
+     * (догон прошедшей даты года, как у планов). */
+    const gd = mem({ id: 'g2', birthDate: '25.12.1959', deathDate: '01.01.2020',
+      giftOn: true });
+    assert.equal(L.dueAll([], [gd], {}, win)[0].event, 'death',
+      'умершему подарок не выбираем — годовщина');
+    assert.equal(L.dueAll([], [gd], {}, localMs(2026, 12, 25, 12, 0))[0].event, 'death',
+      'в день — смерть');
+    /* Дубля нет: подарок сработал — в этом окне второй раз не due. */
+    const g2 = mem({ id: 'g3', birthDate: '', birthDay: '12.25', giftOn: true });
+    L.fireMemorial(g2, win);
+    assert.deepEqual(L.dueAll([], [g2], {}, win), [], 'окно уже отработано');
+    assert.deepEqual(L.dueAll([], [g2], {}, localMs(2026, 12, 20, 12, 0)), [],
+      'и позже в окне — тоже');
+  });
+
+  it('dueAll: перевооружение — в этом году дубля нет, в следующем пора', () => {
+    const rec = mem({ id: 'y', birthDate: '25.12.1959' });
+    const fireAt = localMs(2026, 12, 25, 12, 0);
+    L.fireMemorial(rec, fireAt);
+    assert.deepEqual(L.dueAll([], [rec], {}, localMs(2026, 12, 25, 13, 0)), [],
+      'после огня в тот же день — дубля нет');
+    assert.deepEqual(L.dueAll([], [rec], {}, localMs(2026, 12, 31, 12, 0)), [],
+      'до конца года — тишина');
+    const next = L.dueAll([], [rec], {}, localMs(2027, 12, 25, 12, 0));
+    assert.equal(next.length, 1, 'следующий год — снова пора');
+    assert.equal(next[0].event, 'birth', 'событие то же');
+    assert.equal(L.nextMemorialDate(rec, localMs(2027, 1, 1)), '25.12.2027',
+      'дата «ушла» в следующий год (NG-17 — в запись не пишем)');
+    /* lastFired не сброшен — защита от дубля живёт. */
+    assert.equal(rec.lastFired, fireAt, 'lastFired обновлён, не обнулён');
   });
 
   it('модели дочки держат лимит: relation+ФИО ≤400, итог ≤500', () => {
