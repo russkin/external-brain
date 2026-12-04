@@ -1375,9 +1375,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v253 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v253'/.test(appSrc), 'APP_VERSION не v253');
-    assert.ok(/CACHE\s*=\s*'extbrain-v253'/.test(swSrc), 'CACHE не extbrain-v253');
+  it('APP_VERSION и CACHE — v254 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v254'/.test(appSrc), 'APP_VERSION не v254');
+    assert.ok(/CACHE\s*=\s*'extbrain-v254'/.test(swSrc), 'CACHE не extbrain-v254');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2644,6 +2644,16 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     /* Страницы не пересекаются: показ плана не оставляет памятные даты. */
     assert.ok(/pg === 'plan'\) showPlanPage\(\);[\s\S]{0,400}hideMemorialPage\(\)/.test(appSrc),
       'открытие плана не закрывает страницу памятных дат');
+    /* v254: после .open — render(), иначе autosize меряет display:none
+     * (scrollHeight = 0) и строки схлопываются после перезагрузки. */
+    var iShowM = appSrc.indexOf('function showMemorialPage');
+    var showMBlock = appSrc.slice(iShowM, appSrc.indexOf('function hideMemorialPage', iShowM));
+    assert.ok(showMBlock.indexOf("classList.add('open')") !== -1 &&
+      showMBlock.indexOf("classList.add('open')") < showMBlock.indexOf('render()'),
+      'showMemorialPage: render() не после показа страницы');
+    assert.ok(!/function showMemorialPage[\s\S]{0,400}renderStatus\(\);/.test(appSrc) ||
+      /function showMemorialPage[\s\S]{0,400}render\(\);/.test(appSrc),
+      'showMemorialPage остался только на renderStatus — строки не пересчитываются');
   });
 
   it('плашка даты: общий CSS с #planClockBar, tickClock обновляет', () => {

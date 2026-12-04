@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v253';
+  var APP_VERSION = 'v254';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1395,8 +1395,11 @@
     if (gm) gm.classList.remove('open');
     try { memScrollY = window.pageYOffset || 0; } catch (x) { memScrollY = 0; }
     if (!pg.classList.contains('open')) pg.classList.add('open');
-    /* Футер FR-113 — свежий (счётчики memStats) без перерисовки списка. */
-    renderStatus();
+    /* Строго ПОСЛЕ показа: autosize на display:none меряет scrollHeight = 0
+     * и строки схлопываются (тот же грабль, что у планов v224 — после
+     * перезагрузки boot рендерит при закрытой странице). render() пишет и
+     * футер FR-113. */
+    render();
   }
 
   function hideMemorialPage() {
