@@ -1375,9 +1375,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v255 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v255'/.test(appSrc), 'APP_VERSION не v255');
-    assert.ok(/CACHE\s*=\s*'extbrain-v255'/.test(swSrc), 'CACHE не extbrain-v255');
+  it('APP_VERSION и CACHE — v256 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v256'/.test(appSrc), 'APP_VERSION не v256');
+    assert.ok(/CACHE\s*=\s*'extbrain-v256'/.test(swSrc), 'CACHE не extbrain-v256');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2654,6 +2654,39 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     assert.ok(!/function showMemorialPage[\s\S]{0,400}renderStatus\(\);/.test(appSrc) ||
       /function showMemorialPage[\s\S]{0,400}render\(\);/.test(appSrc),
       'showMemorialPage остался только на renderStatus — строки не пересчитываются');
+  });
+
+  it('v256: ← закрывает с первого раза — replaceState вместо дубля pushState + сброс state при boot', () => {
+    /* Перезагрузка на открытой странице сохраняет history.state, но boot
+     * страницу не открывает: повторное открытие пушит дубль записи, и
+     * ← попадает на старую {page:...} — popstate заново показывает
+     * страницу («нужно до трёх нажатий назад»). Лечение А+В. */
+    var iOpenM = appSrc.indexOf('function openMemorialPage');
+    var iModal = appSrc.indexOf('/* --- Модалка записи памятной даты', iOpenM);
+    var openMBlock = appSrc.slice(iOpenM, iModal > iOpenM ? iModal : iOpenM + 800);
+    assert.ok(openMBlock.includes('replaceState') && openMBlock.includes('pushState'),
+      'openMemorialPage: нет ветки replaceState/pushState');
+    assert.ok(openMBlock.includes("st.page === 'memorial'") &&
+      openMBlock.includes("location.hash === '#memorial'"),
+      'openMemorialPage: не проверяет state и hash — запись не распознаётся как своя');
+    var iOpenP = appSrc.indexOf('function openPlanPage');
+    var openPBlock = appSrc.slice(iOpenP, iOpenM);
+    assert.ok(openPBlock.includes('replaceState') && openPBlock.includes('pushState'),
+      'openPlanPage: нет ветки replaceState/pushState');
+    assert.ok(openPBlock.includes("st.page === 'plan'") &&
+      openPBlock.includes("location.hash === '#plan'"),
+      'openPlanPage: не проверяет state и hash — запись не распознаётся как своя');
+    /* В: при boot сбрасывается history.state с page (hash остаётся —
+     * open*Page поймёт запись своей и заменит, а не надует дубль). */
+    var iBoot = appSrc.indexOf('function boot()');
+    var bootBlock = appSrc.slice(iBoot, iBoot + 900);
+    assert.ok(bootBlock.includes('window.history.state') &&
+      bootBlock.includes('replaceState(null'),
+      'boot: history.state с page не сбрасывается через replaceState(null');
+    /* pushState с якорями — прежние (для свежего открытия), регресс выше. */
+    assert.ok(appSrc.includes("pushState({ page: 'plan' }, '', '#plan')") &&
+      appSrc.includes("pushState({ page: 'memorial' }, '', '#memorial')"),
+      'свежее открытие потеряло pushState');
   });
 
   it('плашка даты: общий CSS с #planClockBar, tickClock обновляет', () => {

@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v255';
+  var APP_VERSION = 'v256';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1379,7 +1379,19 @@
 
   function openPlanPage() {
     showPlanPage();
-    try { window.history.pushState({ page: 'plan' }, '', '#plan'); } catch (x) {}
+    /* v256 (А): перезагрузка сохраняет history.state/hash, но boot страницу
+     * не открывает — повторное открытие пушит ДУБЛЬ записи, и ← попадает
+     * на старую {page:'plan'} (popstate заново показывает — «назад не
+     * работает», нужно 2–3 нажатия). Запись уже наша (state или hash
+     * после сброса state в boot) — replaceState, стек не растёт. */
+    try {
+      var st = window.history.state;
+      if ((st && st.page === 'plan') || window.location.hash === '#plan') {
+        window.history.replaceState({ page: 'plan' }, '', '#plan');
+      } else {
+        window.history.pushState({ page: 'plan' }, '', '#plan');
+      }
+    } catch (x) {}
   }
 
   /* --- Страница памятных дат #memorialPage (T-ANNIV-03a, FR-106) ---
@@ -1411,7 +1423,16 @@
 
   function openMemorialPage() {
     showMemorialPage();
-    try { window.history.pushState({ page: 'memorial' }, '', '#memorial'); } catch (x) {}
+    /* v256 (А): как у планов — запись уже наша → replaceState, без дубля
+     * (иначе после перезагрузки ← закрывает со 2–3-го нажатия). */
+    try {
+      var st = window.history.state;
+      if ((st && st.page === 'memorial') || window.location.hash === '#memorial') {
+        window.history.replaceState({ page: 'memorial' }, '', '#memorial');
+      } else {
+        window.history.pushState({ page: 'memorial' }, '', '#memorial');
+      }
+    } catch (x) {}
   }
 
   /* --- Модалка записи памятной даты (FR-108, D7, T-ANNIV-03b) ---
@@ -2700,6 +2721,24 @@
   }
 
   function boot() {
+    /* v256 (В): перезагрузка на открытой странице сохраняет history.state
+     * ({page:'plan'|'memorial'}), но boot страницу не открывает — запись
+     * «врёт»: popstate при системной ← может заново показать закрытую
+     * страницу. Сбрасываем state, hash оставляем — open*Page по нему
+     * поймёт, что запись «наша», и заменит её, а не надует дубль (А).
+     * Hash без state (ссылка #memorial/#plan извне, state null) — наоборот,
+     * чистим: иначе open*Page replaceState'ом переписал бы САМУ первую
+     * запись сессии и ← закрывал бы страницу только выходом из приложения. */
+    try {
+      var hs = window.history.state;
+      if (hs && hs.page) {
+        window.history.replaceState(null, '', window.location.href);
+      } else if (window.location.hash === '#plan' ||
+                 window.location.hash === '#memorial') {
+        window.history.replaceState(null, '',
+          window.location.pathname + window.location.search);
+      }
+    } catch (x) {}
     wire();
     /* Клавиатура/поворот меняют ширину поля: перенос строк другой —
      * пересчитываем, накрыт ли текст меткой времени. */
