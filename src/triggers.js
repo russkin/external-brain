@@ -194,9 +194,11 @@ function doSync(force) {
 }
 
 function setLight(color, blink) {
-  /* Два светофора (v235): шапка списка + страница планирования
-   * (#planSyncLight рядом с ←). Статус у них общий. */
-  var nodes = [el('syncLight'), el('planSyncLight')].filter(function (n) { return n; });
+  /* Три светофора (v235 + v258): шапка списка, страница планирования
+   * (#planSyncLight рядом с ←) и страница памятных дат (#memorialSyncLight
+   * в верхнем ряду). Статус у них общий. */
+  var nodes = [el('syncLight'), el('planSyncLight'), el('memorialSyncLight')]
+    .filter(function (n) { return n; });
   if (!nodes.length) return;
   /* Цвета светофора — обычные яркие (игры с яркостью v121/v127
    * отменены: приглушённые на мелком квадратике читались как чёрные). */
@@ -339,6 +341,7 @@ function init(ctx) {
    * v235: второй светофор на странице планирования — тот же тап. */
   ctx.on('syncLight', 'click', function () { doSync(true); });
   ctx.on('planSyncLight', 'click', function () { doSync(true); });
+  ctx.on('memorialSyncLight', 'click', function () { doSync(true); });
 
   /* Возврат на вкладку: три события (visibilitychange + focus + pageshow),
    * иначе bfcache/focus без visibility оставляет старое. */

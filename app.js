@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v257';
+  var APP_VERSION = 'v258';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1409,6 +1409,8 @@
     if (!pg) return;
     var gm = el('gearMenu');
     if (gm) gm.classList.remove('open');
+    var mm = el('memorialMenu');
+    if (mm) mm.classList.remove('open');
     try { memScrollY = window.pageYOffset || 0; } catch (x) { memScrollY = 0; }
     if (!pg.classList.contains('open')) pg.classList.add('open');
     /* v257: как у планов — документ на верх для нативного PTR. */
@@ -1423,6 +1425,8 @@
   function hideMemorialPage() {
     var pg = el('memorialPage');
     if (!pg || !pg.classList.contains('open')) return;
+    var mm = el('memorialMenu');
+    if (mm) mm.classList.remove('open');
     pg.classList.remove('open');
     try { window.scrollTo(0, memScrollY); } catch (x) {}
   }
@@ -2462,15 +2466,22 @@
     });
     /* Страница памятных дат (FR-106): открытие по 🗓, закрытие по
      * «Назад» (history.back) и системной кнопке (popstate ниже).
-     * 🔍 (поиск) — T-ANNIV-06, ⓘ — модуль диагностики, ⚙ — общие
-     * настройки планов (целевая и час), «＋ Памятная дата» — заглушка
-     * под модалку T-ANNIV-03b. */
+     * 🔍 (поиск) — T-ANNIV-06. ⚙ (v258) — меню #memorialMenu (как
+     * #gearMenu): «Целевая» → askPlanSettings, «Диагностика» — в diag. */
     on('memorialBtn', 'click', function () { openMemorialPage(); });
     on('memorialBack', 'click', function () {
       try { window.history.back(); } catch (x) { hideMemorialPage(); }
     });
     on('memorialAddBtn', 'click', function () { openMemorialModal(); });
-    on('memorialSetBtn', 'click', function () { askPlanSettings(); });
+    on('memorialSetBtn', 'click', function () {
+      var m = el('memorialMenu');
+      if (m) m.classList.toggle('open');
+    });
+    on('memorialTargetBtn', 'click', function () {
+      var m = el('memorialMenu');
+      if (m) m.classList.remove('open');
+      askPlanSettings();
+    });
     on('planSearchBtn', 'click', function () { 
       if (window.EBSearch) window.EBSearch.openSearch(); 
     });

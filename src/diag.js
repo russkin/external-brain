@@ -409,9 +409,11 @@ function init(ctx) {
       ctx.showInfo('Диагностика', txt, txt);
     });
   });
-  /* Кнопка ⓘ в панели страницы памятных дат (FR-106) — та же
-   * диагностика (T-ANNIV-03a). */
+  /* Кнопка «ⓘ Диагностика» в меню ⚙ страницы памятных дат (v258,
+   * была отдельной ⓘ в панели FR-106) — та же диагностика. */
   ctx.on('memorialDiagBtn', 'click', function () {
+    var mm = el('memorialMenu');
+    if (mm) mm.classList.remove('open');
     diagText().then(function (txt) {
       ctx.showInfo('Диагностика', txt, txt);
     });

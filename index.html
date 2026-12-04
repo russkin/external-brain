@@ -166,14 +166,17 @@
     #modalBox .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;
       border-top: none; padding: 0; }
     #modalBox .row button { flex: 1 1 auto; white-space: nowrap; }
-    #gearMenu { display: none; position: fixed; top: 54px; right: 8px; background: #fff;
+    #gearMenu, #memorialMenu { display: none; position: fixed; top: 54px; right: 8px; background: #fff;
       border: 1px solid #ddd; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.2);
       z-index: 40; min-width: 240px; overflow: hidden; }
-    #gearMenu.open { display: block; max-height: calc(100vh - 70px); overflow-y: auto;
+    #gearMenu.open, #memorialMenu.open { display: block; max-height: calc(100vh - 70px); overflow-y: auto;
       -webkit-overflow-scrolling: touch; }
-    #gearMenu button { display: block; width: 100%; text-align: left; background: none;
+    #gearMenu button, #memorialMenu button { display: block; width: 100%; text-align: left; background: none;
       border: none; border-bottom: 1px solid #f0f0f0; padding: 12px 14px; }
-    #gearMenu button:last-child { border-bottom: none; }
+    #gearMenu button:last-child, #memorialMenu button:last-child { border-bottom: none; }
+    /* Меню ⚙ страницы памятных дат (v258): как #gearMenu, но выше
+     * полноэкранной страницы (z 44) — иначе меню уйдёт под неё. */
+    #memorialMenu { z-index: 46; }
     /* Подменю «Резервная копия»: три пункта-копии в одном (как категории
      * и товары в «Быстром списке»). */
     #backupMenu { display: none; background: rgba(74,144,226,.10);
@@ -505,22 +508,22 @@
 
   <!-- Страница памятных дат (T-ANNIV-03a, FR-106): каркас поверх списка
         (кнопка 🗓 → pushState/popstate с якорем #memorial, как у 📅).
-        Панель: ← / 🔍 / ↩ / ↪ / ⓘ / «＋ Памятная дата» / ⚙ — порядок по
-        FR-106; строк и модалки здесь пока нет (T-ANNIV-03b/06), инлайн-
-        форм ввода нет (создание и правка — только модалкой, D7). -->
+        Панель v258: ⚙ / 🔍 / ↩ / ↪ / «＋ Памятная дата» / ← (← и ⚙
+        поменяны местами, ⓘ убран в меню ⚙), светофор #memorialSyncLight
+        в верхнем ряду как у планов; инлайн-форм ввода нет (D7). -->
   <div id="memorialPage">
     <div id="memorialHead">
       <div id="memorialHeadTop">
         <h2>Памятные даты</h2>
+        <span id="memorialSyncLight" class="synclight" title="Синхронизация"></span>
       </div>
       <div id="memorialHeadRow">
-        <button id="memorialBack" title="Назад к списку" aria-label="Назад к списку">←</button>
+        <button id="memorialSetBtn" title="Настройки" aria-label="Настройки">⚙</button>
         <button id="memorialSearchBtn" title="Поиск по памятным датам" aria-label="Поиск по памятным датам">🔍</button>
         <button id="memorialUndoBtn" title="Отменить" aria-label="Отменить">↩</button>
         <button id="memorialRedoBtn" title="Вернуть" aria-label="Вернуть">↪</button>
-        <button id="memorialDiagBtn" title="Диагностика" aria-label="Диагностика">ⓘ</button>
         <button id="memorialAddBtn" title="Памятная дата" aria-label="Памятная дата">＋ Памятная дата</button>
-        <button id="memorialSetBtn" title="Настройки планирования" aria-label="Настройки планирования">⚙</button>
+        <button id="memorialBack" title="Назад к списку" aria-label="Назад к списку">←</button>
       </div>
       <div id="memorialClockBar" title="Дата и время устройства">--.--.---- --:--:--</div>
     </div>
@@ -533,6 +536,14 @@
          вне #memorialScroll, при прокрутке не едет; текст — renderStatus
          по L.memStats. -->
     <footer id="memorialStatus">Загрузка…</footer>
+  </div>
+
+  <!-- Меню ⚙ страницы памятных дат (v258): как #gearMenu, но с двумя
+       пунктами — «Целевая» (модалка настроек планов) и «Диагностика»;
+       z-index 46 выше полноэкранной страницы (44). -->
+  <div id="memorialMenu">
+    <button id="memorialTargetBtn">🎯 Целевая</button>
+    <button id="memorialDiagBtn">ⓘ Диагностика</button>
   </div>
 
     <footer id="status">Загрузка…</footer>

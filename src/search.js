@@ -104,6 +104,8 @@ function openSearch() {
   if (bar) bar.classList.add('open');
   var gm = el('gearMenu');
   if (gm) gm.classList.remove('open');
+  var mm = el('memorialMenu');
+  if (mm) mm.classList.remove('open');
   try {
     if (window.visualViewport) window.visualViewport.addEventListener('resize', searchLift);
   } catch (x) {}

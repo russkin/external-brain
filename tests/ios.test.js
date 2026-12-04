@@ -1128,8 +1128,10 @@ describe('логика вызывается с state.tasks', () => {
       'нет двойного предупреждения');
   });
   it('меню не вылезает за маленький экран', () => {
-    assert.ok(/#gearMenu\.open\s*\{[^}]*max-height:\s*calc\(100vh - 70px\)[^}]*overflow-y:\s*auto/.test(html),
+    assert.ok(/#gearMenu\.open(?:,\s*#memorialMenu\.open)?\s*\{[^}]*max-height:\s*calc\(100vh - 70px\)[^}]*overflow-y:\s*auto/.test(html),
       'меню без потолка высоты и прокрутки');
+    /* v258: меню памятных дат — тот же потолок (общий селектор). */
+    assert.ok(/#memorialMenu\.open/.test(html), 'нет #memorialMenu.open в CSS');
   });
   it('ввод на iOS: поле печатаемое (без user-select:none)', () => {
     assert.ok(/\.tinput\s*\{[^}]*-webkit-user-select:\s*text/.test(html),
@@ -1375,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v257 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v257'/.test(appSrc), 'APP_VERSION не v257');
-    assert.ok(/CACHE\s*=\s*'extbrain-v257'/.test(swSrc), 'CACHE не extbrain-v257');
+  it('APP_VERSION и CACHE — v258 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v258'/.test(appSrc), 'APP_VERSION не v258');
+    assert.ok(/CACHE\s*=\s*'extbrain-v258'/.test(swSrc), 'CACHE не extbrain-v258');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -1792,15 +1794,15 @@ describe('планирование ФАЗА 1: страница плана (FR-9
       top.indexOf('id="planSyncLight"') < top.indexOf('id="planBack"'),
       'светофор плана не между заголовком и ←');
     assert.ok(html.includes('class="synclight"') &&
-      (html.match(/class="synclight"/g) || []).length === 2,
-      'у двух светофоров нет общего класса .synclight');
+      (html.match(/class="synclight"/g) || []).length >= 2,
+      'у светофоров нет общего класса .synclight');
     assert.ok(/#syncLight\b/.test(html) === false || !/#syncLight \{/.test(html),
       'стили светофора остались на #syncLight, а не на общем классе');
     assert.ok(trigSrc.includes("el('planSyncLight')") &&
       trigSrc.includes("ctx.on('planSyncLight', 'click', function () { doSync(true); })"),
       'setLight/тап не обновляют светофор плана');
     assert.ok(/nodes\.forEach/.test(trigSrc) && /filter\(function \(n\) \{ return n; \}\)/.test(trigSrc),
-      'setLight не рассчитан на два узла');
+      'setLight не рассчитан на несколько узлов');
   });
   it('v250: неподвижная строка статуса #planStatus на странице планирования', () => {
     assert.ok(html.includes('id="planStatus"'), 'нет #planStatus');
@@ -2570,23 +2572,25 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     assert.ok(appSrc.includes("on('memorialBtn', 'click'"), 'открытие не подписано через on()');
   });
 
-  it('экран #memorialPage: панель по FR-106 (← 🔍 ↩ ↪ ⓘ ＋ ⚙), без инлайн-форм', () => {
+  it('экран #memorialPage: панель v258 (⚙ 🔍 ↩ ↪ ＋ ←), без инлайн-форм', () => {
     assert.ok(html.includes('id="memorialPage"'), 'нет экрана памятных дат');
     assert.ok(html.includes('#memorialPage.open'), 'скрытие не классом .open');
     assert.ok(!/id="memorialPage"[^>]*style=/.test(html),
       'инлайн display:none бьёт класс (панель откроется невидимкой)');
-    /* Порядок кнопок панели — как в FR-106. */
+    /* Порядок кнопок панели v258: ← и ⚙ поменяны местами, ⓘ убран
+     * в меню (отдельной кнопкой в панели нет). */
     var rowStart = html.indexOf('id="memorialHeadRow"');
     var row = html.slice(rowStart, html.indexOf('</div>', rowStart));
-    var order = ['memorialBack', 'memorialSearchBtn', 'memorialUndoBtn', 'memorialRedoBtn',
-      'memorialDiagBtn', 'memorialAddBtn', 'memorialSetBtn'];
+    var order = ['memorialSetBtn', 'memorialSearchBtn', 'memorialUndoBtn', 'memorialRedoBtn',
+      'memorialAddBtn', 'memorialBack'];
     var last = -1;
     for (const id of order) {
       var p = row.indexOf('id="' + id + '"');
       assert.ok(p !== -1, 'нет ' + id + ' в панели');
-      assert.ok(p > last, id + ' не на своём месте в панели FR-106');
+      assert.ok(p > last, id + ' не на своём месте в панели v258');
       last = p;
     }
+    assert.ok(!row.includes('id="memorialDiagBtn"'), 'ⓘ остался в панели — должен быть в меню ⚙');
     assert.ok(row.includes('＋ Памятная дата'), 'нет кнопки «＋ Памятная дата»');
     /* Инлайн-полей нет: создание и правка — только модалкой (D7). */
     var pg = html.slice(html.indexOf('<div id="memorialPage">'), html.indexOf('<footer id="memorialStatus">'));
@@ -2594,9 +2598,28 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     /* Заглушка модалки подписана — кнопка не молчит зря (окно — 03b). */
     assert.ok(appSrc.includes('function openMemorialModal()') &&
       appSrc.includes("on('memorialAddBtn', 'click'"), '«＋ Памятная дата» не подписана');
-    /* ⚙ — общие настройки планов (целевая и час), ⓘ — диагностика. */
-    assert.ok(appSrc.includes("on('memorialSetBtn', 'click'"), '⚙ не подписана через on()');
-    assert.ok(diagSrc.includes("on('memorialDiagBtn'"), 'ⓘ не открывает диагностику');
+    /* ⚙ (v258) — меню #memorialMenu, не модалка; целевая и диагностика — пункты. */
+    assert.ok(appSrc.includes("on('memorialSetBtn', 'click'") &&
+      /on\('memorialSetBtn'[\s\S]{0,200}memorialMenu/.test(appSrc),
+      '⚙ не открывает меню #memorialMenu');
+    assert.ok(html.includes('id="memorialMenu"') &&
+      html.includes('id="memorialTargetBtn"') && html.includes('id="memorialDiagBtn"'),
+      'нет меню с пунктами «Целевая»/«Диагностика»');
+    assert.ok(appSrc.includes("on('memorialTargetBtn', 'click'") &&
+      /on\('memorialTargetBtn'[\s\S]{0,200}askPlanSettings/.test(appSrc),
+      '«Целевая» не открывает askPlanSettings');
+    assert.ok(diagSrc.includes("on('memorialDiagBtn'"), '«Диагностика» не открывает диагностику');
+  });
+
+  it('v258: светофор #memorialSyncLight в верхнем ряду + setLight/тап', () => {
+    assert.ok(html.includes('id="memorialSyncLight"'), 'нет #memorialSyncLight');
+    var top = html.slice(html.indexOf('<div id="memorialHeadTop">'),
+      html.indexOf('</div>', html.indexOf('<div id="memorialHeadTop">')));
+    assert.ok(top.indexOf('id="memorialSyncLight"') > top.indexOf('<h2>'),
+      'светофор не после заголовка');
+    assert.ok(trigSrc.includes("el('memorialSyncLight')") &&
+      trigSrc.includes("ctx.on('memorialSyncLight', 'click', function () { doSync(true); })"),
+      'setLight/тап не обновляют светофор памятных дат');
   });
 
   it('структура: шапка вне скроллера, плашка под панелью, футер вне скроллера', () => {
