@@ -390,6 +390,27 @@ function searchTasks(tasks, query, opts) {
   return out;
 }
 
+/* Поиск по памятным датам (FR-109, T-ANNIV-06): та же нормализация,
+ * что у searchTasks — регистр не важен, ё=е. Ищем по short, ФИО
+ * (lastName/firstName/middleName) и relation; могилы мимо. Возвращает
+ * id в порядке переданного массива (порядок экрана готовит вызывающий,
+ * как у searchTasks). Живёт здесь же — обе функции чистые и берут
+ * один массив на вход; search.js зовёт обе. */
+function searchMemorials(memorials, query) {
+  var q = normSearch(query).trim();
+  if (!q || !Array.isArray(memorials)) return [];
+  var out = [];
+  for (var i = 0; i < memorials.length; i++) {
+    var m = memorials[i];
+    if (!m || m.deleted) continue;
+    /* join: undefined/null в полях дают пустую строку, не "undefined". */
+    var hay = normSearch([m.short, m.lastName, m.firstName,
+      m.middleName, m.relation].join(' '));
+    if (hay.indexOf(q) !== -1) out.push(m.id);
+  }
+  return out;
+}
+
 function byStatus(tasks, status) {
   return tasks.filter(function (t) { return isAlive(t) && t.status === status; });
 }
@@ -2437,6 +2458,7 @@ var api = {
   shareFolderList: shareFolderList,
   shareFolderText: shareFolderText,
   searchTasks: searchTasks,
+  searchMemorials: searchMemorials,
   fmtDur: fmtDur,
   normTokenExp: normTokenExp,
   tokenDaysLeft: tokenDaysLeft,

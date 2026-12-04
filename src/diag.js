@@ -229,6 +229,11 @@ function diagText() {
    * расклад, а не только неплановые — иначе «живых 225» при «Задач: 82»
    * читается как рассинхрон. Раньше цикл жил в блоке «Планирование». */
   var plN = 0, plW = 0, plF = 0, lastF = 0, plDone = 0;
+  /* Счётчики памятных дат (FR-113, T-ANNIV-06): живые записи —
+   * «ждут» без lastFired / «сработало» с ним (та же логика присутствия
+   * флага, что planFired у планов), подарки — giftOn; могилы мимо.
+   * Строка «Задач» их НЕ считает (памятные даты не задачи, NG-15). */
+  var memN = 0, memW = 0, memF = 0, memG = 0;
   try {
     recs = state ? state.tasks.length : 0;
     bytes = JSON.stringify(state ? state.tasks : []).length;
@@ -254,6 +259,16 @@ function diagText() {
           } else plW++;
         }
       }
+    }
+  } catch (x) {}
+  try {
+    var marr = state && Array.isArray(state.memorials) ? state.memorials : [];
+    for (var mi = 0; mi < marr.length; mi++) {
+      var mrec = marr[mi];
+      if (!mrec || mrec.deleted) continue;
+      memN++;
+      if (mrec.giftOn) memG++;
+      if (mrec.lastFired) memF++; else memW++;
     }
   } catch (x) {}
   var collapsed = C.getCollapsed();
@@ -339,6 +354,11 @@ function diagText() {
       lines.push('Последнее срабатывание: ' + (lastF ? fmtDT(lastF) : 'нет'));
     }
   } catch (x) {}
+  /* Памятные даты (FR-113, T-ANNIV-06): позиция по FR-53 — после блока
+   * планирования, до «Целостности». Нули не опускаются (правило FR-113,
+   * как в футере): строка пушится всегда. Счётчики считаны выше. */
+  lines.push('Памятные даты: записей ' + memN + ', ждут ' + memW +
+    ', сработало ' + memF + ', подарков ' + memG);
   /* Целостность (FR-105, v247): последняя тревога/проверка из памяти
    * сессии (без localStorage — грабля 53). */
   try {

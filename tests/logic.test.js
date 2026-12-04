@@ -514,6 +514,51 @@ describe('поиск', () => {
   });
 });
 
+describe('поиск памятных дат (FR-109)', () => {
+  function seed() {
+    return [
+      { id: 'm1', short: 'Дед Мороз', lastName: 'Иванов', firstName: 'Иван',
+        middleName: 'Иванович', relation: 'дед', deleted: false },
+      { id: 'm2', short: '', lastName: 'Петрова', firstName: 'Анна',
+        middleName: '', relation: 'бабушка', deleted: false },
+      { id: 'm3', short: 'Ёжик', lastName: 'Ёлкин', firstName: 'Ён',
+        middleName: '', relation: '', deleted: false },
+      { id: 'm4', short: 'Удалённый', lastName: 'Мёртвый', firstName: 'Ён',
+        relation: 'тест', deleted: true }
+    ];
+  }
+  it('пустой запрос и не-массив — пусто', () => {
+    assert.deepEqual(L.searchMemorials(seed(), ''), []);
+    assert.deepEqual(L.searchMemorials(seed(), '   '), []);
+    assert.deepEqual(L.searchMemorials(null, 'x'), []);
+  });
+  it('регистр не важен, ё=е — как searchTasks', () => {
+    assert.deepEqual(L.searchMemorials(seed(), 'ЁЖИК'), ['m3']);
+    assert.deepEqual(L.searchMemorials(seed(), 'ежик'), ['m3']);
+    assert.deepEqual(L.searchMemorials(seed(), 'ПЕТРОВА'), ['m2']);
+  });
+  it('ищет по short, ФИО и relation', () => {
+    assert.deepEqual(L.searchMemorials(seed(), 'дед мороз'), ['m1']);
+    assert.deepEqual(L.searchMemorials(seed(), 'иванович'), ['m1']);
+    assert.deepEqual(L.searchMemorials(seed(), 'бабушка'), ['m2']);
+    assert.deepEqual(L.searchMemorials(seed(), 'анна'), ['m2']);
+    assert.deepEqual(L.searchMemorials(seed(), 'петрова анна'), ['m2']);
+  });
+  it('могилы не ищутся', () => {
+    assert.deepEqual(L.searchMemorials(seed(), 'удалённый'), []);
+    assert.deepEqual(L.searchMemorials(seed(), 'мёртвый'), []);
+    assert.deepEqual(L.searchMemorials(seed(), 'тест'), []);
+  });
+  it('порядок id — порядок массива', () => {
+    assert.deepEqual(L.searchMemorials(seed(), 'н'), ['m1', 'm2', 'm3']);
+  });
+  it('пустые поля не дают «undefined» в тексте', () => {
+    const list = [{ id: 'm5', lastName: 'Сидоров', firstName: 'Пётр', deleted: false }];
+    assert.deepEqual(L.searchMemorials(list, 'undefined'), []);
+    assert.deepEqual(L.searchMemorials(list, 'сидоров'), ['m5']);
+  });
+});
+
 describe('восстановление с tombstone', () => {
   function task(id, title, ts) {
     return { id: id, title: title, status: 'todo', indent: 0, createdAt: ts, updatedAt: ts, ts: ts, deleted: false };

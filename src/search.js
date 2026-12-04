@@ -18,6 +18,22 @@ var searchIds = [], searchIdx = -1, searchScrollY = 0, searchLanded = false;
 
 function el(id) { return document.getElementById(id); }
 
+/* Какая полноэкранная страница открыта: 'list' | 'plan' | 'memorial'.
+ * Страницы mutually exclusive (открытие другой закрывает первую) —
+ * достаточно класса .open. Нужно для скролла/центровки/подсветки:
+ * у каждого списка свой контейнер и свой скроллер (FR-109). */
+function searchPage() {
+  try {
+    var mp = el('memorialPage');
+    if (mp && mp.classList.contains('open')) return 'memorial';
+  } catch (x) {}
+  try {
+    var pp = el('planPage');
+    if (pp && pp.classList.contains('open')) return 'plan';
+  } catch (x) {}
+  return 'list';
+}
+
 /* Оверлей над клавиатурой: сама клавиатура (и её полоса с картой/
  * ключом/геопозицией) — системная, кнопки оверлея она перекрывает.
  * Поднимаем оверлей на высоту клавиатуры через visualViewport. */
@@ -93,7 +109,14 @@ function openSearch() {
   } catch (x) {}
   searchLift();
   var inp = el('searchInput');
-  if (inp) { inp.value = ''; try { inp.focus(); } catch (x) {} }
+  if (inp) {
+    inp.value = '';
+    /* Памятные даты (FR-109): клавиатура при открытии НЕ выскакивает —
+     * поиск по кнопке; поле фокусируется только тапом пользователя.
+     * Когда клавиатура появится — её поднимет тот же searchLift, что
+     * у списка и планов. */
+    if (searchPage() !== 'memorial') { try { inp.focus(); } catch (x) {} }
+  }
   updateSearchUI();
 }
 
@@ -114,10 +137,13 @@ function closeSearch(restore) {
 }
 
 /* Цель видна: разворачиваем предков (свёрнутые группы) и секцию
- * выполненных, если совпадение там. */
-function ensureSearchVisible(id, isPlanPage) {
+ * выполненных, если совпадение там. Памятные даты (FR-109): сворачивания
+ * и секции у записей нет — строка всегда видна, разворачивать нечего. */
+function ensureSearchVisible(id, page) {
   var state = C.getState();
   if (!state) return;
+  if (page === 'memorial') return;
+  var isPlanPage = page === 'plan';
   var t = C.L.getTask(state.tasks, id);
   if (!t) return;
   
@@ -173,8 +199,9 @@ function restingBarTop() {
 }
 
 /* Строка — в середину между шапкой и верхом окна поиска. */
-function scrollToSearchRow(id, isPlanPage) {
-  var box = el(isPlanPage ? 'planLines' : 'lines');
+function scrollToSearchRow(id, page) {
+  var box = el(page === 'plan' ? 'planLines'
+    : page === 'memorial' ? 'memorialLines' : 'lines');
   if (!box || !box.querySelectorAll) return;
   var rows = box.querySelectorAll('.tline[data-id]');
   var row = null, i;
@@ -183,26 +210,29 @@ function scrollToSearchRow(id, isPlanPage) {
   }
   if (!row) return;
   
-  if (isPlanPage) {
-    // Для плановой страницы: скроллим #planScroll, а не window
-    var scroller = el('planScroll');
+  /* Планы и памятные даты (FR-109): скролл внутри своей страницы —
+   * окно не двигаем. */
+  if (page === 'plan' || page === 'memorial') {
+    var scroller = el(page === 'plan' ? 'planScroll' : 'memorialScroll');
     if (!scroller) return;
     
-    // Верхняя граница — #planHead (двухрядная шапка страницы), НЕ
-    // основная <header>: та под оверлеем плана и по высоте другая (v223).
-    var hd = el('planHead');
+    /* Верхняя граница — шапка страницы (двухрядная), НЕ
+     * основная <header>: та под оверлеем поиска и по высоте другая (v223). */
+    var hd = null;
+    if (page === 'plan') hd = el('planHead');
+    else hd = el('memorialHead');
     var headBottom = hd ? hd.getBoundingClientRect().bottom : 0;
     var barTop = restingBarTop();
     var rh = row.getBoundingClientRect().height;
     
-    // Видимая высота между шапкой и панелью поиска
+    /* Видимая высота между шапкой и панелью поиска */
     var visibleHeight = barTop - headBottom;
     
-    // Позиция строки относительно скроллера
+    /* Позиция строки относительно скроллера */
     var rowTopInScroller = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     
-    // Целевая позиция скролла: строка должна быть в центре видимой области
-    // Для этого нужно, чтобы верх строки был на расстоянии (visibleHeight / 2 - rh / 2) от верха видимой области
+    /* Целевая позиция скролла: строка должна быть в центре видимой области
+     * Для этого нужно, чтобы верх строки был на расстоянии (visibleHeight / 2 - rh / 2) от верха видимой области */
     var targetRowTop = headBottom + (visibleHeight / 2) - (rh / 2);
     var currentRowTop = row.getBoundingClientRect().top;
     var scrollDelta = currentRowTop - targetRowTop;
@@ -232,11 +262,14 @@ function scrollToSearchRow(id, isPlanPage) {
 /* Подсветка текущего совпадения: снять со старой, поставить на новую.
  * Только классы — вёрстка не едет. Вызывать после каждого render(),
  * иначе фоновый синк снесут подсветку вместе со строками.
- * Снятие (id=null) чистит ОБА контейнера — closeSearch не знает,
- * откуда пришли, и обводка на плане не должна пережить отмену (v223). */
-function applySearchHit(id, isPlanPage) {
+ * Снятие (id=null) чистит ВСЕ контейнера (v223 + FR-109): closeSearch
+ * не знает, откуда пришли, и обводка не должна пережить отмену —
+ * #lines, #planLines и #memorialLines.
+ * page — 'list' | 'plan' | 'memorial'; без него страница определяется
+ * сама (render дотягивает подсветку, не зная страницы). */
+function applySearchHit(id, page) {
   if (!id) {
-    var boxes = ['lines', 'planLines'], bi;
+    var boxes = ['lines', 'planLines', 'memorialLines'], bi;
     for (bi = 0; bi < boxes.length; bi++) {
       var bx = el(boxes[bi]);
       if (!bx || !bx.querySelectorAll) continue;
@@ -246,7 +279,9 @@ function applySearchHit(id, isPlanPage) {
     }
     return;
   }
-  var box = el(isPlanPage ? 'planLines' : 'lines');
+  if (page !== 'plan' && page !== 'memorial') page = searchPage();
+  var box = el(page === 'plan' ? 'planLines'
+    : page === 'memorial' ? 'memorialLines' : 'lines');
   if (!box || !box.querySelectorAll) return;
   var rows = box.querySelectorAll('.tline[data-id]');
   var i;
@@ -268,26 +303,21 @@ function gotoSearch(i) {
   searchIdx = i;
   searchLanded = true;
   
-  // Проверяем, находимся ли мы на вкладке планирования
-  var isPlanPage = false;
-  try {
-    var planPage = el('planPage');
-    if (planPage && planPage.classList.contains('open')) {
-      isPlanPage = true;
-    }
-  } catch (x) {}
+  /* Где ищем (FR-109): список / планы / памятные даты. */
+  var page = searchPage();
+  ensureSearchVisible(searchIds[i], page);
   
-  ensureSearchVisible(searchIds[i], isPlanPage);
-  
-  // Используем setTimeout для плановой страницы, чтобы дать DOM обновиться после render()
-  if (isPlanPage) {
+  /* Планы: render между (ensure зовёт render, строки строятся заново) —
+   * скролл и подсветка отложенным кадром. Список и памятные даты
+   * (строки на месте, render не нужен) — сразу. */
+  if (page === 'plan') {
     setTimeout(function() {
-      scrollToSearchRow(searchIds[i], isPlanPage);
-      applySearchHit(searchIds[i], isPlanPage);
+      scrollToSearchRow(searchIds[i], page);
+      applySearchHit(searchIds[i], page);
     }, 50);
   } else {
-    scrollToSearchRow(searchIds[i], isPlanPage);
-    applySearchHit(searchIds[i], isPlanPage);
+    scrollToSearchRow(searchIds[i], page);
+    applySearchHit(searchIds[i], page);
   }
   
   updateSearchUI();
@@ -301,14 +331,21 @@ function doSearch() {
   /* Скрываем клавиатуру — дальше прыжок к первому совпадению. */
   if (inp) { try { inp.blur(); } catch (x) {} }
   
-  // Проверяем, находимся ли мы на вкладке планирования
-  var isPlanPage = false;
-  try {
-    var planPage = el('planPage');
-    if (planPage && planPage.classList.contains('open')) {
-      isPlanPage = true;
-    }
-  } catch (x) {}
+  var page = searchPage();
+  
+  /* Памятные даты (FR-109, T-ANNIV-06): отдельный поиск по массиву
+   * memorials — НЕ searchTasks и не planTasks (записи не задачи, NG-15).
+   * Порядок id — порядок массива; скролл/подсветка — по #memorialLines. */
+  if (page === 'memorial') {
+    searchIds = C.L.searchMemorials(
+      Array.isArray(state.memorials) ? state.memorials : [], q);
+    searchIdx = searchIds.length ? 0 : -1;
+    if (searchIds.length) gotoSearch(0);
+    else { applySearchHit(null); updateSearchUI(); }
+    return;
+  }
+  
+  var isPlanPage = page === 'plan';
   
   var live = [], dn = [];
   try { 
@@ -337,6 +374,10 @@ function doSearch() {
 function init(ctx) {
   C = ctx;
   ctx.on('searchBtn', 'click', function () { openSearch(); });
+  /* 🔍 в панели страницы памятных дат (FR-109): тот же оверлей
+   * #searchBar, что у списка и планов — поведение (Вверх/Вниз, счётчик,
+   * Отмена, searchLift) общее, отличие — только в doSearch. */
+  ctx.on('memorialSearchBtn', 'click', function () { openSearch(); });
   ctx.on('searchGo', 'click', function () { doSearch(); });
   ctx.on('searchCancel', 'click', function () { closeSearch(true); });
   ctx.on('searchUp', 'click', function () { if (searchIdx > 0) gotoSearch(searchIdx - 1); });

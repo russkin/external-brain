@@ -3063,3 +3063,115 @@ describe('T-ANNIV-05: единый проход срабатывания (FR-111
       'краевое окно FR-99 не на общий список');
   });
 });
+
+describe('T-ANNIV-06: поиск и диагностика памятных дат (FR-109, FR-113)', () => {
+  it('🔍 в панели: общий оверлей #searchBar, подпись в src/search.js', () => {
+    assert.ok(html.includes('id="memorialSearchBtn"'), 'нет кнопки в панели');
+    assert.ok(/on\('memorialSearchBtn', 'click', function \(\) \{ openSearch\(\); \}\)/.test(searchSrc),
+      '🔍 не подписана / не открывает общий оверлей');
+    /* Оверлей один на три страницы: Вверх/Вниз, счётчик, Отмена,
+     * searchLift через visualViewport — как у планов. */
+    assert.ok(html.includes('id="searchBar"'), 'нет общего оверлея поиска');
+    assert.ok(searchSrc.includes('searchLift') && searchSrc.includes('visualViewport'),
+      'searchLift пропал');
+    /* Клавиатура при открытии с памятных дат не выскакивает (поиск по
+     * кнопке); поле фокусируется тапом — тогда поднимет searchLift. */
+    assert.ok(/if \(searchPage\(\) !== 'memorial'\)/.test(searchSrc),
+      'открытие с памятных дат фокусирует поле — клавиатура выскакивает');
+  });
+
+  it('doSearch: страница памятных дат ищет через L.searchMemorials, не searchTasks/planTasks', () => {
+    assert.ok(logicSrc.includes('function searchMemorials(') &&
+      logicSrc.includes('searchMemorials: searchMemorials'),
+      'searchMemorials нет в src/logic.js/экспорте');
+    const iDo = searchSrc.indexOf('function doSearch');
+    const doBlock = searchSrc.slice(iDo, searchSrc.indexOf('function init', iDo));
+    assert.ok(/page === 'memorial'/.test(doBlock), 'нет ветки страницы памятных дат');
+    assert.ok(/C\.L\.searchMemorials\(/.test(doBlock), 'поиск не через searchMemorials');
+    /* Ветка memorial — раньше плановой и списковой (иначе планы перехватят). */
+    assert.ok(doBlock.indexOf("page === 'memorial'") < doBlock.indexOf('C.L.planTasks('),
+      'ветка памятных дат не раньше плановой');
+    /* Свои ветки: ни searchTasks, ни planTasks. */
+    const iMem = doBlock.indexOf("page === 'memorial'");
+    const iRet = doBlock.indexOf('return;', iMem);
+    assert.ok(iMem !== -1 && iRet > iMem &&
+      !/searchTasks|planTasks/.test(doBlock.slice(iMem, iRet)),
+      'ветка памятных дат лезет в searchTasks/planTasks');
+    /* Ищем по state.memorials (могилы отсекает сама функция). */
+    assert.ok(/state\.memorials/.test(doBlock.slice(iMem, iRet)),
+      'поиск не берёт массив memorials');
+  });
+
+  it('скролл и подсветка по #memorialLines: своя шапка/скроллер, центровка как у планов', () => {
+    assert.ok(/'memorialLines'/.test(searchSrc), 'нет коробки памятных дат в поиске');
+    assert.ok(searchSrc.includes("el('memorialHead')"),
+      'центровка не меряет шапку страницы памятных дат');
+    assert.ok(/'memorialScroll'/.test(searchSrc), 'скролл не внутри #memorialScroll');
+    assert.ok(/function searchPage\(\)/.test(searchSrc),
+      'нет searchPage — страница не определяется по .open');
+    /* Разворачивать нечего: строка записей всегда видна. */
+    assert.ok(/if \(page === 'memorial'\) return;/.test(searchSrc),
+      'ensureSearchVisible лезет в задачи на странице памятных дат');
+    /* render() дотягивает подсветку без страницы — модуль определяет сам
+     * (иначе после фонового синка обводка не переживёт перерисовку). */
+    assert.ok(rendSrc.includes('window.EBSearch.applySearchHit(sid)'),
+      'render не дотягивает подсветку');
+    assert.ok(!rendSrc.includes('isPlanPage'),
+      'render всё ещё передаёт страницу в applySearchHit');
+  });
+
+  it('отмена чистит все три контейнера (FR-89/FR-109), searchLanded — общий', () => {
+    assert.ok(/'lines', 'planLines', 'memorialLines'/.test(searchSrc),
+      'снятие подсветки не чистит memorialLines');
+    assert.ok(searchSrc.includes('searchLanded'),
+      'Отмена всегда возвращает скролл, даже если поиск останавливался');
+  });
+
+  it('диагностика: «Памятные даты: записей N, ждут M, сработало K, подарков P» в позиции FR-53', () => {
+    assert.ok(diagSrc.includes("'Памятные даты: записей '"), 'нет строки FR-113');
+    assert.ok(/lines\.push\('Памятные даты: записей ' \+ memN \+ ', ждут ' \+ memW \+/.test(diagSrc),
+      'строка не в формате FR-113');
+    /* Счётчики: живые записи, ждут/сработало по lastFired (как planFired
+     * у планов), подарки по giftOn; могилы мимо. */
+    assert.ok(/Array\.isArray\(state\.memorials\)/.test(diagSrc),
+      'счётчики не из state.memorials');
+    assert.ok(/if \(!mrec \|\| mrec\.deleted\) continue;/.test(diagSrc),
+      'могилы не отфильтрованы');
+    assert.ok(/if \(mrec\.giftOn\) memG\+\+/.test(diagSrc), 'подарки не по giftOn');
+    assert.ok(/if \(mrec\.lastFired\) memF\+\+; else memW\+\+/.test(diagSrc),
+      'ждут/сработало не по lastFired');
+    /* Нули не опускаются: строка пушится безусловно, вне try планирования. */
+    assert.ok(/^\s*lines\.push\('Памятные даты: записей '/m.test(diagSrc),
+      'строка не пушится безусловно (нули должны быть видны)');
+    /* Позиция FR-53: после «Постоянная копия»/«Планирование», до
+     * «Целостности» и «Последнее действие». */
+    const iC = diagSrc.indexOf("'Постоянная копия: '");
+    const iP = diagSrc.indexOf("'Планирование: цель '");
+    const iM = diagSrc.indexOf("'Памятные даты: записей '");
+    const iInt = diagSrc.indexOf("'Целостность: '");
+    const iA = diagSrc.indexOf("'Последнее действие: '");
+    assert.ok(iC !== -1 && iP > iC && iM > iP && iM < iA,
+      'строка не в позиции FR-53 (между планированием и целостностью)');
+    if (iInt !== -1) assert.ok(iM < iInt, 'строка после «Целостности» (FR-53)');
+    /* «Последнее срабатывание: …» (FR-113) — строка планирования на месте. */
+    assert.ok(diagSrc.includes("'Последнее срабатывание: '"),
+      'нет строки «Последнее срабатывание»');
+  });
+
+  it('строка «Задач» и планы памятные даты не считают (регресс)', () => {
+    const iT = diagSrc.indexOf("'Задач: '");
+    const iR = diagSrc.indexOf("'Размер: '", iT);
+    assert.ok(iT !== -1 && iR > iT, 'нет строки «Задач»');
+    const taskLine = diagSrc.slice(iT, iR);
+    assert.ok(!/mem/i.test(taskLine), 'в строку «Задач» ушли памятные даты');
+    /* stats/planStats — только tasks (памятные даты не задачи, NG-15). */
+    assert.ok(/function planStats\(tasks\)/.test(logicSrc) &&
+      /function stats\(tasks\)/.test(logicSrc), 'нет статистик по tasks');
+    const iPf = logicSrc.indexOf('function planStats');
+    const pfBody = logicSrc.slice(iPf, logicSrc.indexOf('\n}', iPf));
+    assert.ok(!/memorials/.test(pfBody), 'planStats считает memorials');
+    const iSt = logicSrc.indexOf('function stats(');
+    const stBody = logicSrc.slice(iSt, logicSrc.indexOf('\n}', iSt));
+    assert.ok(!/memorials/.test(stBody), 'stats считает memorials');
+  });
+});

@@ -68,15 +68,11 @@ function render() {
   C.updateHistoryButtons();
   /* Подсветка поиска переживает перерисовки (фоновый синк): строка
    * та же (по id), скролл не трогаем — только класс. Состояние живёт
-   * в модуле поиска (этап 1), модуля может не быть — гард. */
+   * в модуле поиска (этап 1), модуля может не быть — гард. Страницу
+   * (список/планы/памятные даты) applySearchHit определяет сама. */
   if (window.EBSearch) {
     var sid = window.EBSearch.currentId();
-    if (sid) {
-      // Проверяем, находимся ли мы на плановой странице
-      var planPage = document.getElementById('planPage');
-      var isPlanPage = !!(planPage && planPage.classList.contains('open'));
-      window.EBSearch.applySearchHit(sid, isPlanPage);
-    }
+    if (sid) window.EBSearch.applySearchHit(sid);
   }
   try {
     var curY = window.pageYOffset || 0;
