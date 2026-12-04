@@ -2281,10 +2281,12 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       { years: 10, months: 10, days: 0 });
   });
 
-  it('memRowText: формат FR-109, 4-й сегмент только с годом', () => {
+  it('memRowText: формат FR-109 без возраста (v255 — годы только на шильдике)', () => {
     assert.equal(L.memRowText(mem(), NOW),
-      'Иванов Иван Иванович · родился · 25.12.1959 · 66 лет 10 мес. 7 дн.');
-    /* Только deathDay: год нет → 4-го сегмента (и верхнего шильдика) нет. */
+      'Иванов Иван Иванович · родился · 25.12.1959');
+    /* Возраст в текст поля не попадает — дублирования с шильдиком нет. */
+    assert.ok(!/\d+ лет/.test(L.memRowText(mem(), NOW)), 'в строке есть возраст');
+    /* Только deathDay: год нет → всё равно три сегмента. */
     const onlyDeathDay = mem({ birthDate: '', middleName: '', lastName: 'Петров',
       firstName: 'Пётр', deathDate: '', deathDay: '12.25' });
     assert.equal(L.memRowText(onlyDeathDay, NOW), 'Петров Пётр · умер · 25.12');
@@ -2292,7 +2294,7 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       'три сегмента, сегмента лет нет');
     /* Без middleName — без него; без дат — одно ФИО. */
     assert.equal(L.memRowText(mem({ middleName: '' }), NOW),
-      'Иванов Иван · родился · 25.12.1959 · 66 лет 10 мес. 7 дн.');
+      'Иванов Иван · родился · 25.12.1959');
     assert.equal(L.memRowText(mem({ birthDate: '', birthDay: '' }), NOW),
       'Иванов Иван Иванович');
     assert.equal(L.memRowText(mem({ lastName: '', firstName: '', middleName: '',

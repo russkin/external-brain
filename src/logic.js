@@ -1767,9 +1767,9 @@ function memElapsed(rec, nowMs) {
   return { years: years, months: months, days: days };
 }
 
-/* Строка списка (FR-109): «Ф И О · родился/умер · значение ·
- * N лет M мес. K дн.». Четвёртый сегмент — только если у источника есть
- * год; без дат — одно ФИО. Многоточия нет (рисует UI). */
+/* Строка списка (FR-109): «Ф И О · родился/умер · значение».
+ * Возраст в строку НЕ идёт (v255) — он только на верхнем шильдике;
+ * без дат — одно ФИО. Многоточия нет (рисует UI). */
 function memRowText(rec, nowMs) {
   if (!rec || rec.deleted) return '';
   var seg = [];
@@ -1784,10 +1784,6 @@ function memRowText(rec, nowMs) {
       /* ММ.ДД храним, в строке печатаем ДД.ММ — как в примере FR-109
        * («25.12»): русский читает и полную дату, и месяц-число одинаково. */
       seg.push(two(p.d) + '.' + two(p.m));
-    }
-    if (p.y) {
-      var e = memElapsed(rec, nowMs);
-      if (e) seg.push(e.years + ' лет ' + e.months + ' мес. ' + e.days + ' дн.');
     }
   }
   return seg.join(' · ');

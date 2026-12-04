@@ -1375,9 +1375,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v254 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v254'/.test(appSrc), 'APP_VERSION не v254');
-    assert.ok(/CACHE\s*=\s*'extbrain-v254'/.test(swSrc), 'CACHE не extbrain-v254');
+  it('APP_VERSION и CACHE — v255 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v255'/.test(appSrc), 'APP_VERSION не v255');
+    assert.ok(/CACHE\s*=\s*'extbrain-v255'/.test(swSrc), 'CACHE не extbrain-v255');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2863,7 +2863,7 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
     assert.ok(/parseInt\(rec\.lastFired, 10\)/.test(rendSrc), 'lastFired не читается');
     assert.ok(rendSrc.includes('L.memElapsed(rec, now)'), 'нет возраста');
     assert.ok(rendSrc.includes("age.years + ' лет ' + age.months + ' мес. ' + age.days + ' дн.'"),
-      'верхний шильдик не в том формате, что 4-й сегмент строки');
+      'верхний шильдик не в том формате «N лет M мес. K дн.»');
     assert.ok(rendSrc.includes("className = 'memchip age'"), 'нет класса возраста');
     const mBlock = rendSrc.slice(rendSrc.indexOf('function makeMemorialLine'),
       rendSrc.indexOf('function renderMemorialLines'));
