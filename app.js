@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v256';
+  var APP_VERSION = 'v257';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1352,6 +1352,10 @@
     if (gm) gm.classList.remove('open');
     try { planScrollY = window.pageYOffset || 0; } catch (x) { planScrollY = 0; }
     if (!pg.classList.contains('open')) pg.classList.add('open');
+    /* v257: главный документ на верх — нативный «потяни вниз — обнови»
+     * (Chrome) цепляется от #planScroll к корню и срабатывает сразу;
+     * позиция сохранена в planScrollY, вернётся в hidePlanPage. */
+    try { window.scrollTo(0, 0); } catch (x) {}
     /* Черновик поля — восстановить при открытии (пишется на каждый
      * input). Строго ПОСЛЕ показа страницы: autosize на display:none
      * меряет scrollHeight = 0 и поле схлопывается в 0px (v224). */
@@ -1407,6 +1411,8 @@
     if (gm) gm.classList.remove('open');
     try { memScrollY = window.pageYOffset || 0; } catch (x) { memScrollY = 0; }
     if (!pg.classList.contains('open')) pg.classList.add('open');
+    /* v257: как у планов — документ на верх для нативного PTR. */
+    try { window.scrollTo(0, 0); } catch (x) {}
     /* Строго ПОСЛЕ показа: autosize на display:none меряет scrollHeight = 0
      * и строки схлопываются (тот же грабль, что у планов v224 — после
      * перезагрузки boot рендерит при закрытой странице). render() пишет и
@@ -2721,17 +2727,21 @@
   }
 
   function boot() {
-    /* v256 (В): перезагрузка на открытой странице сохраняет history.state
-     * ({page:'plan'|'memorial'}), но boot страницу не открывает — запись
-     * «врёт»: popstate при системной ← может заново показать закрытую
-     * страницу. Сбрасываем state, hash оставляем — open*Page по нему
-     * поймёт, что запись «наша», и заменит её, а не надует дубль (А).
-     * Hash без state (ссылка #memorial/#plan извне, state null) — наоборот,
-     * чистим: иначе open*Page replaceState'ом переписал бы САМУ первую
-     * запись сессии и ← закрывал бы страницу только выходом из приложения. */
+    /* v256 (В) + v257: перезагрузка (F5, PTR, SW) сохраняет history.state
+     * ({page:'plan'|'memorial'}). Сбрасываем state, чтобы запись не
+     * «врала» (popstate заново показал бы закрытую страницу), hash
+     * оставляем — open*Page по нему поймёт запись своей и заменит, а не
+     * надует дубль (А). Запомненную страницу (v257) открываем снова
+     * ПОСЛЕ загрузки данных — сброс на главный, затем быстрый
+     * автоматический возврат. Hash без state (ссылка #memorial/#plan
+     * извне) — наоборот, чистим: иначе open*Page replaceState'ом
+     * переписал бы САМУ первую запись сессии и ← закрывал бы страницу
+     * только выходом из приложения. */
+    var restorePage = '';
     try {
       var hs = window.history.state;
       if (hs && hs.page) {
+        restorePage = hs.page === 'plan' || hs.page === 'memorial' ? hs.page : '';
         window.history.replaceState(null, '', window.location.href);
       } else if (window.location.hash === '#plan' ||
                  window.location.hash === '#memorial') {
@@ -2767,6 +2777,12 @@
         if (window.EBStore.pinOnVersion) window.EBStore.pinOnVersion(APP_VERSION);
       } catch (e) {}
       render();
+      /* v257: сброс на главный (boot его и рисует), затем быстрый
+       * автоматический возврат на страницу, с которой перезагружались
+       * (PTR/ F5 / SW). open*Page: hash ещё наш → replaceState, стек
+       * не растёт, ← по-прежнему закрывает с первого раза (v256). */
+      if (restorePage === 'plan') openPlanPage();
+      else if (restorePage === 'memorial') openMemorialPage();
       /* Светофор/статус/первый синк/проверка версии/опрос — модуль
        * триггеров (этап 5); статус строки рисуем после. */
       if (window.EBTriggers) window.EBTriggers.onReady();

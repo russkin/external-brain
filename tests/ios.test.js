@@ -1375,9 +1375,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v256 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v256'/.test(appSrc), 'APP_VERSION не v256');
-    assert.ok(/CACHE\s*=\s*'extbrain-v256'/.test(swSrc), 'CACHE не extbrain-v256');
+  it('APP_VERSION и CACHE — v257 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v257'/.test(appSrc), 'APP_VERSION не v257');
+    assert.ok(/CACHE\s*=\s*'extbrain-v257'/.test(swSrc), 'CACHE не extbrain-v257');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2679,7 +2679,7 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     /* В: при boot сбрасывается history.state с page (hash остаётся —
      * open*Page поймёт запись своей и заменит, а не надует дубль). */
     var iBoot = appSrc.indexOf('function boot()');
-    var bootBlock = appSrc.slice(iBoot, iBoot + 900);
+    var bootBlock = appSrc.slice(iBoot, iBoot + 1600);
     assert.ok(bootBlock.includes('window.history.state') &&
       bootBlock.includes('replaceState(null'),
       'boot: history.state с page не сбрасывается через replaceState(null');
@@ -2687,6 +2687,43 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     assert.ok(appSrc.includes("pushState({ page: 'plan' }, '', '#plan')") &&
       appSrc.includes("pushState({ page: 'memorial' }, '', '#memorial')"),
       'свежее открытие потеряло pushState');
+  });
+
+  it('v257: PTR — документ на верх при открытии, boot возвращает на страницу после reload', () => {
+    /* Нативный pull-to-refresh (Chrome) цепляется от #planScroll/
+     * #memorialScroll к документу: нужен document.scrollTop = 0 в момент
+     * жеста. show*Page сохраняет позицию главного списка и садит
+     * документ на верх; hide*Page возвращает (прежняя механика). */
+    var iP = appSrc.indexOf('function showPlanPage');
+    var iP2 = appSrc.indexOf('function hidePlanPage', iP);
+    var blockP = appSrc.slice(iP, iP2 > iP ? iP2 : iP + 700);
+    assert.ok(/scrollTo\(0,\s*0\)/.test(blockP),
+      'showPlanPage: документ не на верх — PTR не сработает');
+    assert.ok(/planScrollY\s*=\s*window\.pageYOffset/.test(blockP),
+      'showPlanPage: позиция главного списка не сохранена до сброса');
+    var iM = appSrc.indexOf('function showMemorialPage');
+    var iM2 = appSrc.indexOf('function hideMemorialPage', iM);
+    var blockM = appSrc.slice(iM, iM2 > iM ? iM2 : iM + 700);
+    assert.ok(/scrollTo\(0,\s*0\)/.test(blockM),
+      'showMemorialPage: документ не на верх — PTR не сработает');
+    assert.ok(/memScrollY\s*=\s*window\.pageYOffset/.test(blockM),
+      'showMemorialPage: позиция главного списка не сохранена до сброса');
+    /* boot: страницу запоминаем ДО сброса state, открываем ПОСЛЕ
+     * загрузки каталога (сброс на главный → быстрый возврат). */
+    var iBoot = appSrc.indexOf('function boot()');
+    var bootBlock = appSrc.slice(iBoot, appSrc.length);
+    assert.ok(bootBlock.includes("restorePage = hs.page === 'plan' || hs.page === 'memorial'"),
+      'boot: restorePage не запоминает страницу до сброса state');
+    assert.ok(/restorePage === 'plan'\) openPlanPage\(\)/.test(bootBlock) &&
+      /restorePage === 'memorial'\) openMemorialPage\(\)/.test(bootBlock),
+      'boot: возврата на страницу после load() нет');
+    /* Открытие идёт после render() главного списка — сброс виден, потом возврат. */
+    var iRender = bootBlock.indexOf('render();');
+    var iRestore = bootBlock.indexOf("restorePage === 'plan'");
+    assert.ok(iRender > 0 && iRestore > iRender,
+      'boot: restorePage раньше render() — главный список не отрисуется');
+    /* open*Page после сброса state: hash наш → replaceState (без дубля). */
+    assert.ok(bootBlock.includes('replaceState(null'), 'boot: state не сбрасывается');
   });
 
   it('плашка даты: общий CSS с #planClockBar, tickClock обновляет', () => {
