@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v258 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v258'/.test(appSrc), 'APP_VERSION не v258');
-    assert.ok(/CACHE\s*=\s*'extbrain-v258'/.test(swSrc), 'CACHE не extbrain-v258');
+  it('APP_VERSION и CACHE — v259 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v259'/.test(appSrc), 'APP_VERSION не v259');
+    assert.ok(/CACHE\s*=\s*'extbrain-v259'/.test(swSrc), 'CACHE не extbrain-v259');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2981,6 +2981,37 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
     assert.ok(lBlock.includes('if (ca !== cb) return ca - cb;'), 'нет тай-брейка createdAt');
     assert.ok(lBlock.includes('a.id < b.id'), 'нет тай-брейка id');
     assert.ok(lBlock.includes('if (!m || m.deleted) continue;'), 'могилы не отфильтрованы');
+  });
+
+  it('v259: ключ сортировки — ГГГГММДД, а не склейка цифр ДДММГГГГ', () => {
+    const keySrc = rendSrc.slice(rendSrc.indexOf('function memDateKey'),
+      rendSrc.indexOf('function memorialList'));
+    assert.ok(keySrc.length > 0, 'нет функции memDateKey');
+    const keyOf = new Function('L', keySrc + '\nreturn memDateKey;')({
+      nextMemorialDate: (rec) => rec.next
+    });
+    /* Склейка цифр давала 6122026 для 06.12.2026 и 4022027 для 04.02.2027:
+     * «сегодня» уезжало под записи с бóльшим числом дня (порядок с фото
+     * хозяина: 01.01, 02.01, 03.01, 04.02, 06.12, 07.01). */
+    const photo = [
+      { id: 'today', next: '06.12.2026' },
+      { id: 'a', next: '01.01.2027' },
+      { id: 'b', next: '02.01.2027' },
+      { id: 'c', next: '03.01.2027' },
+      { id: 'e', next: '04.02.2027' },
+      { id: 'f', next: '07.01.2027' }
+    ];
+    const order = photo.slice()
+      .sort((x, y) => keyOf(x) - keyOf(y))
+      .map((r) => r.id);
+    assert.deepEqual(order, ['today', 'a', 'b', 'c', 'f', 'e'],
+      'порядок не по ближайшей дате (сегодня должно быть первым)');
+    assert.equal(keyOf({ next: '01.01.2027' }), 20270101, 'ключ не ГГГГММДД');
+    /* Дни 10–31 при склейке давали 8-значный ключ и уходили после 01–09. */
+    assert.ok(keyOf({ next: '10.01.2027' }) < keyOf({ next: '02.02.2027' }),
+      '10.01 позже 02.02 — порядок по числу дня');
+    assert.equal(keyOf({ next: '' }), 99999999, 'без даты не уходит в конец');
+    assert.equal(keyOf({ next: 'xx' }), 99999999, 'битая дата не уходит в конец');
   });
 
   it('создание/правка: один mutate с op, один шаг истории; без изменений — без мутации', () => {

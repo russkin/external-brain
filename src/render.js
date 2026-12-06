@@ -652,7 +652,12 @@ function renderPlanLines() {
 function memDateKey(rec, now) {
   var s = L.nextMemorialDate(rec, now);
   if (!s) return 99999999;
-  var n = parseInt(String(s).replace(/\D/g, ''), 10);
+  /* Ключ — ГГГГММДД (как planDateKey): сортировка по ближайшей дате, а не
+   * по числу дня. Склейка цифр ДД.ММ.ГГГГ (v258 и раньше) давала ДДММГГГГ:
+   * записи шли по числу дня, а 01–09 (7 знаков) — вообще после 10–31. */
+  var p = String(s).split('.');
+  var n = (parseInt(p[2], 10) * 10000) + (parseInt(p[1], 10) * 100) +
+    parseInt(p[0], 10);
   return isNaN(n) ? 99999999 : n;
 }
 
