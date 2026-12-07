@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v260 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v260'/.test(appSrc), 'APP_VERSION не v260');
-    assert.ok(/CACHE\s*=\s*'extbrain-v260'/.test(swSrc), 'CACHE не extbrain-v260');
+  it('APP_VERSION и CACHE — v261 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v261'/.test(appSrc), 'APP_VERSION не v261');
+    assert.ok(/CACHE\s*=\s*'extbrain-v261'/.test(swSrc), 'CACHE не extbrain-v261');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2010,6 +2010,21 @@ describe('планирование ФАЗА 1: страница плана (FR-9
   it('кнопки шапки ровно в ряд (v196)', () => {
     assert.ok(html.includes('justify-content: space-between'), 'кнопки не разведены по ширине');
     assert.ok(/\.hbtn \{[^}]*flex: 1/.test(html), 'кнопки не равной ширины');
+  });
+  it('v261: порядок кнопок #headActions — 🔍 ↩ ↪ 📁 📂 📅 🗓', () => {
+    var order = ['searchBtn', 'undoBtn', 'redoBtn', 'collapseAllBtn',
+      'expandAllBtn', 'planBtn', 'memorialBtn'];
+    var last = html.indexOf('id="headActions"');
+    assert.ok(last !== -1, 'нет headActions');
+    for (var i = 0; i < order.length; i++) {
+      var p = html.indexOf('id="' + order[i] + '"');
+      assert.ok(p > last, order[i] + ' не в headActions');
+      if (i > 0) {
+        var prev = html.indexOf('id="' + order[i - 1] + '"');
+        assert.ok(p > prev, order[i] + ' стоит раньше ' + order[i - 1]);
+      }
+      last = p;
+    }
   });
   it('черновик поля: ключ planfield-v1, запись на input, восстановление', () => {
     assert.ok(appSrc.includes('external-brain-planfield-v1'), 'нет ключа черновика поля');
