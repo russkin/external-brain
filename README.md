@@ -28,7 +28,7 @@ GitHub Pages.
 ## Структура
 
 - `index.html` — оболочка: шапка (версия, сеть ⇅, светофор синка, ⚙, кнопки
-  📁📂↩↪🗑), единый список строк, своя модалка
+  🔍↩↪📁📂📅🗓), единый список строк, своя модалка
 - `app.js` — интерфейс (версия `APP_VERSION`, single-flight синк, проверка обновлений)
 - `store.js` — хранилище: IndexedDB с fallback на localStorage (`external-brain-v1`)
 - `sync.js` — необязательный синк через GitHub Contents API (`data/state.json`):
