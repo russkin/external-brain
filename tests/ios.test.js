@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v262 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v262'/.test(appSrc), 'APP_VERSION не v262');
-    assert.ok(/CACHE\s*=\s*'extbrain-v262'/.test(swSrc), 'CACHE не extbrain-v262');
+  it('APP_VERSION и CACHE — v263 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v263'/.test(appSrc), 'APP_VERSION не v263');
+    assert.ok(/CACHE\s*=\s*'extbrain-v263'/.test(swSrc), 'CACHE не extbrain-v263');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
