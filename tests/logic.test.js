@@ -2302,6 +2302,27 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.equal(L.memRowText(mem({ deleted: true }), NOW), '', 'могила — пусто');
   });
 
+  it('memRowText: родство после отчества (v262 — поле 4 сцепки)', () => {
+    /* Родство сразу после ФИО, перед «· родился ·». */
+    assert.equal(L.memRowText(mem({ relation: 'дедушка' }), NOW),
+      'Иванов Иван Иванович дедушка · родился · 25.12.1959');
+    /* Пустое родство — без него, без двойных пробелов. */
+    assert.equal(L.memRowText(mem({ relation: '' }), NOW),
+      'Иванов Иван Иванович · родился · 25.12.1959');
+    /* Без отчества — родство прилипает к имени. */
+    assert.equal(L.memRowText(mem({ middleName: '', relation: 'бабушка' }), NOW),
+      'Иванов Иван бабушка · родился · 25.12.1959');
+    /* Без дат — только сцепка ФИО + родство. */
+    assert.equal(L.memRowText(mem({ birthDate: '', birthDay: '',
+      relation: 'дедушка' }), NOW), 'Иванов Иван Иванович дедушка');
+    /* Родство без ФИО — только родство (нет двойного разделителя). */
+    assert.equal(L.memRowText(mem({ lastName: '', firstName: '', middleName: '',
+      birthDate: '', birthDay: '', relation: 'дядя' }), NOW), 'дядя');
+    /* Сегменты сцепки не рвут « · ». */
+    assert.equal(L.memRowText(mem({ relation: 'дедушка' }), NOW)
+      .split(' · ').length, 3, 'три сегмента');
+  });
+
   it('memMonthGen: родительный падеж месяца', () => {
     assert.equal(L.memMonthGen(12), 'декабря');
     assert.equal(L.memMonthGen(1), 'января');

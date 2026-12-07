@@ -1767,14 +1767,19 @@ function memElapsed(rec, nowMs) {
   return { years: years, months: months, days: days };
 }
 
-/* Строка списка (FR-109): «Ф И О · родился/умер · значение».
- * Возраст в строку НЕ идёт (v255) — он только на верхнем шильдике;
+/* Строка списка (FR-109): «Ф И О [родство] · родился/умер · значение».
+ * Родство — поле 4 сцепки, сразу после отчества (v262), пустое — без
+ * него. Возраст в строку НЕ идёт (v255) — он только на верхнем шильдике;
  * без дат — одно ФИО. Многоточия нет (рисует UI). */
 function memRowText(rec, nowMs) {
   if (!rec || rec.deleted) return '';
   var seg = [];
+  var parts = [];
   var fio = memFio(rec);
-  if (fio) seg.push(fio);
+  if (fio) parts.push(fio);
+  var rel = normMemStr(rec.relation, 64);
+  if (rel) parts.push(rel);
+  if (parts.length) seg.push(parts.join(' '));
   var p = memDateParts(rec);
   if (p) {
     seg.push(p.kind === 'death' ? 'умер' : 'родился');
