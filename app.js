@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v259';
+  var APP_VERSION = 'v260';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1604,7 +1604,6 @@
       var k = MEM_FIELDS[i], e = f[k];
       e.value = rec ? String(rec[k] == null ? '' : rec[k]) : '';
       e.classList.remove('err');
-      if (e.tagName === 'TEXTAREA') autosize(e);
     }
     var gOn = el('memGiftOn'), gDays = el('memGiftDays');
     if (gOn) gOn.checked = !!(rec && rec.giftOn);
@@ -1616,6 +1615,15 @@
     if (gDays) memWireField(gDays, ok);
     box.style.display = 'block';
     back.classList.add('open');
+    /* v260: autosize строго ПОСЛЕ показа (как черновик поля плана) —
+     * иначе замер идёт по display:none, высота схлопывается и текст в
+     * предзаполненных textarea обрезается. Прокрутка — на верх: у #memorialBox
+     * общий DOM, прошлая позиция переживала закрытие. */
+    for (i = 0; i < MEM_FIELDS.length; i++) {
+      var fe = f[MEM_FIELDS[i]];
+      if (fe && fe.tagName === 'TEXTAREA') autosize(fe);
+    }
+    try { box.scrollTop = 0; } catch (x) {}
     /* Окно выше клавиатуры (v208): хвост visualViewport — в paddingBottom
      * модалки, снимается при закрытии. Фокуса при открытии не ставим —
      * клавиатура не выскакивает (как на странице плана, v210). */
@@ -1629,7 +1637,12 @@
     var ok = el('modalOk'), cancel = el('modalCancel'), clearBtn = el('modalClear');
     var box = el('memorialBox');
     var f = memEls();
-    if (box) box.style.display = 'none';
+    if (box) {
+      box.style.display = 'none';
+      /* v260: сброс прокрутки при закрытии — страховка (основной сброс
+       * при открытии в askMemorial). */
+      try { box.scrollTop = 0; } catch (x) {}
+    }
     if (f) {
       for (var i = 0; i < MEM_FIELDS.length; i++) {
         var e = f[MEM_FIELDS[i]];

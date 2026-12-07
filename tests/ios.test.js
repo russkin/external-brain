@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v259 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v259'/.test(appSrc), 'APP_VERSION не v259');
-    assert.ok(/CACHE\s*=\s*'extbrain-v259'/.test(swSrc), 'CACHE не extbrain-v259');
+  it('APP_VERSION и CACHE — v260 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v260'/.test(appSrc), 'APP_VERSION не v260');
+    assert.ok(/CACHE\s*=\s*'extbrain-v260'/.test(swSrc), 'CACHE не extbrain-v260');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2827,6 +2827,25 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
      * autosize, записи в localStorage здесь нет — грабли 52/53 мимо. */
     assert.ok(!/localStorage|requestAnimationFrame/.test(memBlock),
       'черновик модалки пишется в localStorage / кадровый повтор');
+  });
+
+  it('v260: autosize после показа, прокрутка на верх, #modalBox не выше вьюпорта', () => {
+    const askBlock = memBlock.slice(memBlock.indexOf('function askMemorial'));
+    const iShow = askBlock.indexOf("box.style.display = 'block'");
+    const iOpen = askBlock.indexOf("back.classList.add('open')");
+    const iAut = askBlock.indexOf('autosize(fe)');
+    assert.ok(iShow !== -1 && iOpen !== -1 && iAut !== -1, 'нет показа/autosize в askMemorial');
+    assert.ok(iShow < iAut && iOpen < iAut,
+      'autosize до показа — меряет display:none, высота схлопывается');
+    assert.ok(/try \{ box\.scrollTop = 0; \}/.test(askBlock),
+      'прокрутка #memorialBox не сбрасывается при открытии');
+    const iClose = memBlock.indexOf('function closeMemorialModal');
+    const closeBlock = memBlock.slice(iClose, iClose + 600);
+    assert.ok(/box\.style\.display = 'none';\s*try \{ box\.scrollTop = 0; \}/.test(closeBlock) ||
+      (closeBlock.includes("box.style.display = 'none'") && closeBlock.includes('box.scrollTop = 0')),
+      'прокрутка не сбрасывается при закрытии');
+    assert.ok(/#modalBox \{[^}]*max-height: calc\(100vh - 40px\)[^}]*overflow-y: auto/.test(html),
+      '#modalBox без max-height/overflow — верх контента недокручивается при центровке');
   });
 
   it('11 контролов: 9 полей в порядке FR-108 + giftOn + giftDays, обязательные подписаны', () => {

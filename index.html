@@ -155,7 +155,10 @@
     #modalBack { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
       background: rgba(0,0,0,.4); z-index: 50; align-items: center; justify-content: center; padding: 20px; }
     #modalBack.open { display: flex; }
-    #modalBox { background: #fff; border-radius: 10px; padding: 18px; width: 100%; max-width: 380px; }
+    /* v260: max-height + overflow — иначе при центровке flex (align-items:center)
+     * контент выше вьюпорта уезжает за верх и недокручивается. */
+    #modalBox { background: #fff; border-radius: 10px; padding: 18px; width: 100%; max-width: 380px;
+      max-height: calc(100vh - 40px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
     #modalText { margin-bottom: 10px; white-space: pre-wrap; word-break: break-word;
       max-height: 50vh; overflow-y: auto; font-size: 14px; }
     #modalInputWrap { position: relative; margin-bottom: 12px; }
