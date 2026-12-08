@@ -73,6 +73,10 @@ function render() {
   if (window.EBSearch) {
     var sid = window.EBSearch.currentId();
     if (sid) window.EBSearch.applySearchHit(sid);
+    /* Вспышка новой записи (v264): та же дотяжка, что у поиска —
+     * пока flashId активен, обводка переживает перерисовки. */
+    var fid = window.EBSearch.flashId ? window.EBSearch.flashId() : null;
+    if (fid) window.EBSearch.applySearchHit(fid);
   }
   try {
     var curY = window.pageYOffset || 0;

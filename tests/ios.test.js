@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v263 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v263'/.test(appSrc), 'APP_VERSION не v263');
-    assert.ok(/CACHE\s*=\s*'extbrain-v263'/.test(swSrc), 'CACHE не extbrain-v263');
+  it('APP_VERSION и CACHE — v264 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v264'/.test(appSrc), 'APP_VERSION не v264');
+    assert.ok(/CACHE\s*=\s*'extbrain-v264'/.test(swSrc), 'CACHE не extbrain-v264');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -3050,7 +3050,7 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
 
   it('создание/правка: один mutate с op, один шаг истории; без изменений — без мутации', () => {
     assert.ok(memBlock.includes(
-      "mutate(function () { L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');"),
+      "mutate(function () { made = L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');"),
     'нет создания одним mutate с op');
     assert.ok(memBlock.includes(
       "mutate(function () { L.clarifyMemorial(state.memorials, id, patch); }, 'memorial-edit');"),
@@ -3063,6 +3063,37 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
       'гейт не сброшен при правке даты записи');
     assert.ok(memBlock.includes("lastAction = 'памятная дата создана'") &&
       memBlock.includes("lastAction = 'памятная дата изменена'"), 'нет отметки в статусе');
+  });
+
+  it('v264: вспышка — flashHit только в ветке создания (2А: правку не трогаем)', () => {
+    const iCr = memBlock.indexOf("lastAction = 'памятная дата создана'");
+    assert.ok(iCr !== -1, 'нет ветки создания');
+    const crSeg = memBlock.slice(iCr, iCr + 450);
+    assert.ok(/made = L\.createMemorial/.test(crSeg) && /flashHit\(made\.id, 'memorial'\)/.test(crSeg),
+      'после memorial-create нет вызова flashHit(made.id, …)');
+    const iEd = memBlock.indexOf("lastAction = 'памятная дата изменена'");
+    const edSeg = memBlock.slice(iEd, memBlock.indexOf('} else {', iEd));
+    assert.ok(!edSeg.includes('flashHit'), 'вспышка срабатывает и при правке записи');
+  });
+
+  it('v264: flashHit — центровка, обводка .search-hit, таймер 3 с (1Б); экспорт в api', () => {
+    assert.ok(searchSrc.includes('function flashHit') && searchSrc.includes('function flashId'),
+      'нет flashHit/flashId в src/search.js');
+    assert.ok(/flashHit: flashHit,\s*flashId: flashId/.test(searchSrc), 'нет экспорта в api');
+    assert.ok(/scrollToSearchRow\(id, page\);\s*applySearchHit\(id, page\);/.test(searchSrc),
+      'вспышка не центрирует строку и/или не ставит обводку');
+    assert.ok(searchSrc.includes('ms > 0 ? ms : 3000'), 'дефолт вспышки не 3 секунды');
+    assert.ok(/setTimeout\(flashOff/.test(searchSrc), 'обводка не снимается по таймеру');
+  });
+
+  it('v264: вспышка переживает render и не трогает текущее совпадение поиска', () => {
+    assert.ok(rendSrc.includes('window.EBSearch.flashId') &&
+      rendSrc.includes('window.EBSearch.applySearchHit(fid)'), 'render не дотягивает вспышку');
+    const iOff = searchSrc.indexOf('function flashOff');
+    const offSeg = searchSrc.slice(iOff, searchSrc.indexOf('function flashId', iOff));
+    assert.ok(offSeg.includes("'lines', 'planLines', 'memorialLines'"),
+      'снятие не чистит все контейнеры');
+    assert.ok(offSeg.includes('currentId() === id'), 'снятие гасит текущее совпадение поиска');
   });
 
   it('openMemorialEdit отдана жестам; обработчики полей снимаются при закрытии', () => {

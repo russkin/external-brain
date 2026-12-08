@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v263';
+  var APP_VERSION = 'v264';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1739,7 +1739,11 @@
       mutate(function () { L.clarifyMemorial(state.memorials, id, patch); }, 'memorial-edit');
     } else {
       lastAction = 'памятная дата создана';
-      mutate(function () { L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');
+      var made = null;
+      mutate(function () { made = L.createMemorial(state.memorials, patch, Date.now()); }, 'memorial-create');
+      /* v264: новая запись — в центр экрана с обводкой на 3 секунды,
+       * чтобы глазами видеть: дата создалась (FR-109). */
+      if (made && window.EBSearch) window.EBSearch.flashHit(made.id, 'memorial');
     }
   }
 

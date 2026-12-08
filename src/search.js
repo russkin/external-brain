@@ -298,6 +298,49 @@ function currentId() {
   return null;
 }
 
+/* Вспышка новой записи (v264, FR-109): скролл в центр + та же обводка
+ * .search-hit, что в поиске, и снятие класса через ms (по умолчанию 3 сек).
+ * Живёт вне текущего поиска: render() дотягивает по flashId(), пока вспышка
+ * активна — фоновый синк внутри окна не снесёт обводку со строки. */
+var flashRowId = null, flashTimer = null;
+
+function flashHit(id, page, ms) {
+  if (!id) return;
+  flashOff();
+  flashRowId = id;
+  if (page !== 'plan' && page !== 'memorial') page = searchPage();
+  scrollToSearchRow(id, page);
+  applySearchHit(id, page);
+  try {
+    flashTimer = setTimeout(flashOff, ms > 0 ? ms : 3000);
+  } catch (x) { flashTimer = null; }
+}
+
+/* Снять вспышку: таймер (если был) + класс у строки с id во всех
+ * контейнерах — строка могла пересоздаться render'ом за окно вспышки.
+ * Своё текущее совпадение поиска не трогаем (обводку вернёт render). */
+function flashOff() {
+  if (flashTimer) { try { clearTimeout(flashTimer); } catch (x) {} flashTimer = null; }
+  var id = flashRowId;
+  flashRowId = null;
+  if (!id || currentId() === id) return;
+  var boxes = ['lines', 'planLines', 'memorialLines'], bi;
+  for (bi = 0; bi < boxes.length; bi++) {
+    var bx = el(boxes[bi]);
+    if (!bx || !bx.querySelectorAll) continue;
+    var all = bx.querySelectorAll('.tline.search-hit');
+    var ai;
+    for (ai = 0; ai < all.length; ai++) {
+      if (all[ai].getAttribute('data-id') === id) all[ai].classList.remove('search-hit');
+    }
+  }
+}
+
+/* Активная вспышка для дотяжки из render(). */
+function flashId() {
+  return flashRowId;
+}
+
 function gotoSearch(i) {
   if (!searchIds.length) return;
   if (i < 0) i = 0;
@@ -405,7 +448,9 @@ var api = {
   init: init,
   openSearch: openSearch,
   applySearchHit: applySearchHit,
-  currentId: currentId
+  currentId: currentId,
+  flashHit: flashHit,
+  flashId: flashId
 };
 
 if (typeof module !== 'undefined' && module.exports) {
