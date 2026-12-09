@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v264';
+  var APP_VERSION = 'v265';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1541,6 +1541,26 @@
     try { inp.focus(); } catch (x) {}
   }
 
+  /* Подпись флага напоминания (v265): заполнены дата ИЛИ месяц/число
+   * смерти — «Напомнить о дате упоминания» (окно к годовщине смерти),
+   * иначе — «Напомнить о подарке» (к дню рождения). Живой пересчёт по
+   * вводу в поля смерти + при открытии окна (ответ хозяина 2А). */
+  function memGiftLabel() {
+    var lbl = el('memGiftLblTxt'), gDays = el('memGiftDays');
+    var dd = el('memDeathDate'), dm = el('memDeathDay');
+    var death = !!((dd && L.normPlanDate(String(dd.value || ''))) ||
+      (dm && memNormDay(String(dm.value || ''))));
+    if (lbl) {
+      lbl.textContent = death ? 'Напомнить о дате упоминания'
+        : 'Напомнить о подарке';
+    }
+    if (gDays) {
+      gDays.setAttribute('aria-label', death
+        ? 'Дней до даты упоминания для подготовки'
+        : 'Дней до дня рождения для подарка');
+    }
+  }
+
   /* Подписка поля: маска по типу, гашение ошибки, Enter = сохранение
    * (старый iOS Chrome Enter из поля сам не превратит). Обработчики
    * снимаются при закрытии — окно одно на все окна (паттерн askPlanDate). */
@@ -1550,6 +1570,7 @@
       if (e.id === 'memBirthDate' || e.id === 'memDeathDate') memMaskDo(e, 'date');
       else if (e.id === 'memBirthDay' || e.id === 'memDeathDay') memMaskDo(e, 'day');
       else { try { e.classList.remove('err'); } catch (x) {} }
+      if (e.id === 'memDeathDate' || e.id === 'memDeathDay') memGiftLabel();
       if (e.tagName === 'TEXTAREA') autosize(e);
     };
     e.onkeydown = function (ev) {
@@ -1562,6 +1583,9 @@
       if (ev.key === 'Backspace') {
         if (e.id === 'memBirthDate' || e.id === 'memDeathDate') memMaskBackspace(ev, e, 'date');
         else if (e.id === 'memBirthDay' || e.id === 'memDeathDay') memMaskBackspace(ev, e, 'day');
+        /* Маска через preventDefault не шлёт input — подпись даты
+         * смерти пересчитываем сами (v265). */
+        if (e.id === 'memDeathDate' || e.id === 'memDeathDay') memGiftLabel();
       }
     };
   }
@@ -1613,6 +1637,8 @@
     }
     for (i = 0; i < MEM_FIELDS.length; i++) memWireField(f[MEM_FIELDS[i]], ok);
     if (gDays) memWireField(gDays, ok);
+    /* Подпись флага — по уже заполненным полям смерти (v265). */
+    memGiftLabel();
     box.style.display = 'block';
     back.classList.add('open');
     /* v260: autosize строго ПОСЛЕ показа (как черновик поля плана) —

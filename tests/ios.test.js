@@ -1377,9 +1377,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v264 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v264'/.test(appSrc), 'APP_VERSION не v264');
-    assert.ok(/CACHE\s*=\s*'extbrain-v264'/.test(swSrc), 'CACHE не extbrain-v264');
+  it('APP_VERSION и CACHE — v265 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v265'/.test(appSrc), 'APP_VERSION не v265');
+    assert.ok(/CACHE\s*=\s*'extbrain-v265'/.test(swSrc), 'CACHE не extbrain-v265');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -3094,6 +3094,31 @@ describe('T-ANNIV-03b: модалка записи и строка памятн�
     assert.ok(offSeg.includes("'lines', 'planLines', 'memorialLines'"),
       'снятие не чистит все контейнеры');
     assert.ok(offSeg.includes('currentId() === id'), 'снятие гасит текущее совпадение поиска');
+  });
+
+  it('v265: подпись флага напоминания живая — подарок ↔ дата упоминания', () => {
+    /* Текст в span внутри label (label целиком переписать нельзя). */
+    assert.ok(html.includes('<span id="memGiftLblTxt">Напомнить о подарке</span>'),
+      'нет span подписи с дефолтным текстом');
+    assert.ok(/function memGiftLabel\(\)/.test(memBlock), 'нет memGiftLabel');
+    const lblSeg = memBlock.slice(memBlock.indexOf('function memGiftLabel'),
+      memBlock.indexOf('function memWireField'));
+    assert.ok(lblSeg.includes("'Напомнить о дате упоминания'") &&
+      lblSeg.includes("'Напомнить о подарке'"), 'нет обеих подписей');
+    assert.ok(lblSeg.includes("el('memDeathDate')") && lblSeg.includes("el('memDeathDay')"),
+      'источник смерти не те поля');
+    assert.ok(lblSeg.includes("L.normPlanDate") && lblSeg.includes('memNormDay'),
+      'судьи подписи не normPlanDate/memNormDay (как в memSave)');
+    assert.ok(lblSeg.includes("setAttribute('aria-label'"), 'aria-label дней не обновляется');
+    /* Живой пересчёт: input и Backspace-маска death-полей. */
+    const wireSeg = memBlock.slice(memBlock.indexOf('function memWireField'));
+    assert.ok(/e\.id === 'memDeathDate' \|\| e\.id === 'memDeathDay'\) memGiftLabel\(\);/
+      .test(wireSeg), 'подпись не пересчитывается по вводу в поля смерти');
+    assert.ok(/memMaskBackspace\(ev, e, '\w+'\);\s*\/\* Маска через preventDefault[\s\S]{0,200}memGiftLabel\(\);/
+      .test(memBlock), 'Backspace-маска не обновляет подпись');
+    /* При открытии окна — по уже заполненным значениям записи. */
+    assert.ok(/if \(gDays\) memWireField\(gDays, ok\);[\s\S]{0,160}memGiftLabel\(\);/
+      .test(memBlock), 'при открытии окна подпись не по значениям записи');
   });
 
   it('openMemorialEdit отдана жестам; обработчики полей снимаются при закрытии', () => {

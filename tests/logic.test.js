@@ -2371,13 +2371,17 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       'дня рождения нет — дочки нет');
     assert.equal(L.giftChildTitle(mem({ giftOn: false }), NOW), '',
       'без giftOn — подарка нет');
-    assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '01.01.2020' }), NOW),
-      '', 'death-поля — подарка нет (acceptance)');
+    /* v265: death-поля — не запрет, а смена источника и шаблона. */
+    assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '01.01.2020' }),
+      NOW), 'Подготовиться к дате упоминания: Иванов Иван Иванович ' +
+      '(1 января - 7 лет назад с 2020 года)', 'deathDate — подготовка к упоминанию');
     assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '',
-      deathDay: '01.01' }), NOW), '', 'deathDay — тоже подарка нет');
+      deathDay: '01.01' }), NOW),
+      'Подготовиться к дате упоминания: Иванов Иван Иванович',
+      'deathDay без года — без скобок');
   });
 
-  it('memGiftDue: окно giftDays и запрет при death-полях (acceptance)', () => {
+  it('memGiftDue: окно giftDays от дня рождения или даты смерти (v265)', () => {
     const g = mem({ relation: 'дедушке', giftOn: true, giftDays: 7 });
     assert.equal(L.memGiftDue(g, localMs(2026, 12, 17)), false, 'за 8 дней — рано');
     assert.equal(L.memGiftDue(g, localMs(2026, 12, 18)), true, 'за 7 дней — граница');
@@ -2387,20 +2391,35 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.equal(L.memGiftDue(g, localMs(2026, 11, 1)), false, 'ещё далеко');
     assert.equal(L.memGiftDue(mem({ giftOn: false }), localMs(2026, 12, 20)), false,
       'флаг выключен');
-    /* giftOn и death-поля → подарка не создаётся. */
+    /* v265: death-поля включают окно к годовщине смерти (01.01), а не
+     * к дню рождения (25.12): в декабре — мимо, у 01.01 — в окне. */
     assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '01.01.2020' }),
-      localMs(2026, 12, 20)), false, 'deathDate — без подарка');
+      localMs(2026, 12, 20)), false, 'окно идёт к дате смерти, не к рождению');
+    assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '01.01.2020' }),
+      localMs(2025, 12, 27)), true, 'за 5 дней до годовщины — пора');
+    assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '01.01.2020' }),
+      localMs(2025, 12, 24)), false, 'за 8 дней до годовщины — рано');
     assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '', deathDay: '01.01' }),
-      localMs(2026, 12, 20)), false, 'deathDay — без подарка');
+      localMs(2025, 12, 28)), true, 'deathDay без года — окно тоже работает');
+    assert.equal(L.memGiftDue(mem({ giftOn: true, deathDate: '', deathDay: '01.01' }),
+      localMs(2026, 1, 1)), false, 'в сам день — главный повод (memDueKind)');
     /* Окно уже срабатывало (lastFired ≥ начала окна) — дубля нет. */
     assert.equal(L.memGiftDue(mem({ giftOn: true, lastFired: localMs(2026, 12, 18) }),
       localMs(2026, 12, 19)), false, 'в этом окне уже срабатывала');
     assert.equal(L.memGiftDue(mem({ giftOn: true, lastFired: localMs(2026, 11, 1) }),
       localMs(2026, 12, 20)), true, 'прошлогодняя/давняя метка окно не блокирует');
-    /* Нет даты рождения — подарок не считается. */
+    /* Нет даты рождения и смерти — напоминание не считается. */
     assert.equal(L.memGiftDue(mem({ giftOn: true, birthDate: '', birthDay: '' }),
       localMs(2026, 12, 20)), false);
     assert.equal(L.memGiftDue(null, NOW), false, 'null — false');
+    /* v265: окно пересекает Новый год — январские даты живы. */
+    const jan = mem({ giftOn: true, giftDays: 7, birthDate: '', birthDay: '01.01' });
+    assert.equal(L.memGiftDue(jan, localMs(2025, 12, 28)), true,
+      'за 4 дня до 01.01 — окно прошлогоднего декабря работает');
+    assert.equal(L.memGiftDue(jan, localMs(2025, 12, 24)), false,
+      'за 8 дней до 01.01 — рано');
+    assert.equal(L.memGiftDue(jan, localMs(2026, 1, 1)), false,
+      'в сам день 01.01 — главный повод');
   });
 
   it('memDueKind: главная дата текущего года наступила и не срабатывала', () => {
@@ -2519,7 +2538,7 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.deepEqual(L.dueAll([fired], [], {}, day), [], 'сработавший план не due');
   });
 
-  it('dueAll: подарок за giftDays дней, death-поля его отменяют (acceptance)', () => {
+  it('dueAll: окно за giftDays дней — подарок или подготовка к упоминанию (v265)', () => {
     /* 18.12 → 25.12 = 7 дней: окно подарка (пустой giftDays = 7);
      * birthDay хранится как ММ.ДД (FR-107), т.е. 12.25. */
     const win = localMs(2026, 12, 18, 12, 0);
@@ -2535,14 +2554,29 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       'за 8 дней — рано');
     assert.equal(L.dueAll([], [g], {}, localMs(2026, 12, 25, 12, 0))[0].event, 'birth',
       'в день — главный повод, не подарок');
-    /* Death-поля: подарка нет никогда — в окне due только годовщина
-     * (догон прошедшей даты года, как у планов). */
+    /* v265: запись с death-полями — окно идёт к годовщине смерти, а не
+     * к дню рождения: в декабре (к 01.01) окно закрыто, главный повод —
+     * догон прошедшей годовщины (memDueKind). */
     const gd = mem({ id: 'g2', birthDate: '25.12.1959', deathDate: '01.01.2020',
       giftOn: true });
     assert.equal(L.dueAll([], [gd], {}, win)[0].event, 'death',
-      'умершему подарок не выбираем — годовщина');
+      'в декабре умершего — догон годовщины, не подарок');
     assert.equal(L.dueAll([], [gd], {}, localMs(2026, 12, 25, 12, 0))[0].event, 'death',
       'в день — смерть');
+    /* v265: за giftDays дней до годовщины — событие gift с текстом
+     * «Подготовиться к дате упоминания»; в сам день годовщины его
+     * вытесняет memDueKind («Упомянуть») — окно day-of не блокирует. */
+    const gp = mem({ id: 'g4', birthDate: '25.12.1959', deathDate: '01.01.2020',
+      giftOn: true, giftDays: 7, lastFired: localMs(2025, 1, 1) });
+    const winP = localMs(2025, 12, 27, 12, 0);
+    const outP = L.dueAll([], [gp], {}, winP);
+    assert.equal(outP.length, 1, 'за 5 дней до годовщины — пора');
+    assert.equal(outP[0].event, 'gift', 'подготовка — событие gift');
+    assert.ok(L.fireChildTitle(outP[0], winP)
+      .startsWith('Подготовиться к дате упоминания: '),
+      'death → «Подготовиться к дате упоминания»');
+    assert.deepEqual(L.dueAll([], [gp], {}, localMs(2025, 12, 24, 12, 0)), [],
+      'за 8 дней до годовщины — рано');
     /* Дубля нет: подарок сработал — в этом окне второй раз не due. */
     const g2 = mem({ id: 'g3', birthDate: '', birthDay: '12.25', giftOn: true });
     L.fireMemorial(g2, win);

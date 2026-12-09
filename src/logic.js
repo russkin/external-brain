@@ -1818,22 +1818,29 @@ function memChildTitle(rec, nowMs) {
   return normTitle(tail ? verb + base + ' (' + tail + ')' : verb + base);
 }
 
-/* Дочка подарка (FR-111): только при giftOn и без death-полей (умершему
- * подарок не выбираем); без года рождения — без скобочной части. */
+/* Дочка напоминания (FR-111): только при giftOn; источник — дата смерти,
+ * если заполнены death-поля («Подготовиться к дате упоминания» — окно
+ * к годовщине смерти, v265), иначе день рождения («Выбрать подарок»);
+ * без года у источника — без скобочной части. */
 function giftChildTitle(rec, nowMs) {
   if (!rec || rec.deleted || !rec.giftOn) return '';
-  if (normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay)) return '';
-  var p = memDateParts(rec, 'birth');
+  var death = !!(normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay));
+  var p = memDateParts(rec, death ? 'death' : 'birth');
   if (!p) return '';
   var base = memChildBase(rec);
   if (!base) return '';
   var tail = '';
-  if (p.y) {
+  if (p.y && death) {
+    var y = memYearsSince(rec, nowMs);
+    if (y != null) tail = p.d + ' ' + memMonthGen(p.m) + ' - ' + y +
+      ' лет назад с ' + p.y + ' года';
+  } else if (p.y) {
     var a = memAge(rec, nowMs);
     if (a != null) tail = 'день рождения ' + p.d + ' ' + memMonthGen(p.m) +
       ' - исполняется ' + a + ' лет';
   }
-  var head = 'Выбрать подарок для ';
+  var head = death ? 'Подготовиться к дате упоминания: '
+    : 'Выбрать подарок для ';
   return normTitle(tail ? head + base + ' (' + tail + ')' : head + base);
 }
 
@@ -1854,17 +1861,24 @@ function memDueKind(rec, nowMs) {
   return p.kind;
 }
 
-/* Готовность подарка (FR-111): giftOn, день рождения есть, death-полей
- * нет и до дня рождения 1..giftDays дней (сам день — уже главный повод).
+/* Готовность напоминания (FR-111): giftOn, источник (дата смерти при
+ * заполненных death-полях — v265, иначе день рождения) есть и до него
+ * 1..giftDays дней (сам день — уже главный повод, его даёт memDueKind).
  * lastFired ≥ начала окна — в этом окне уже срабатывали, дубля нет. */
 function memGiftDue(rec, nowMs) {
   if (!rec || rec.deleted || !rec.giftOn) return false;
-  if (normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay)) return false;
-  var p = memDateParts(rec, 'birth');
+  var death = !!(normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay));
+  var p = memDateParts(rec, death ? 'death' : 'birth');
   if (!p) return false;
   var t = msToYmd(toInt(nowMs, Date.now()));
-  var candDays = ymdToDays(ymdParts(memDateInYear(p, t.y)));
-  var days = candDays - ymdToDays({ y: t.y, m: t.m, d: t.d });
+  var today = ymdToDays({ y: t.y, m: t.m, d: t.d });
+  /* Ближайшая годовщина: в этом году ещё впереди — она, прошла —
+   * следующий год (v265: иначе окно, пересекающее Новый год, для
+   * январских дат не срабатывало никогда — cand оставался в прошлом). */
+  var cand = memDateInYear(p, t.y);
+  if (ymdToDays(ymdParts(cand)) < today) cand = memDateInYear(p, t.y + 1);
+  var candDays = ymdToDays(ymdParts(cand));
+  var days = candDays - today;
   var lim = normGiftDays(rec.giftDays);
   if (days < 1 || days > lim) return false;
   var lf = toInt(rec.lastFired, 0);
