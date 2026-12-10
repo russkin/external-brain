@@ -29,9 +29,6 @@
     .done-sep:active { opacity: .6; }
     .done-sep::before, .done-sep::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
     #appVerHead { font-size: 12px; color: #888; white-space: nowrap; }
-    .netwrap { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; }
-    #netStatus { font-size: 24px; }
-    #netType { font-size: 9px; color: #888; min-height: 10px; }
     /* Два светофора синка (v235): #syncLight в шапке списка,
      * #planSyncLight — на странице планирования рядом с ←. */
     .synclight.blink { animation: synblink 1s infinite; }
@@ -389,7 +386,6 @@
     <div id="titleRow">
       <h1 id="appTitle">Внешний мозг</h1>
       <span id="appVerHead" title="Версия приложения"></span>
-      <span class="netwrap"><span id="netStatus" title="Сеть">⇅</span><span id="netType"></span></span>
       <span id="syncLight" class="synclight" title="Синхронизация"></span>
       <button id="gearBtn" title="Меню" aria-label="Меню">⚙</button>
     </div>

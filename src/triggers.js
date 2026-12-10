@@ -1,9 +1,9 @@
 /* triggers.js — триггеры и движок синка: single-flight (летит один, повтор
  * ждёт очереди), debounce 2 сек, фоновый опрос 60 сек, возврат на вкладку
  * (visibilitychange + focus + pageshow, троттл 15 сек), появление сети,
- * светофор и сеть ⇅ в шапке, проверка новой версии мимо кэша SW.
+ * светофор, проверка новой версии мимо кэша SW.
  * Вынесено из app.js (рефакторинг, этап 5): код перенесён как есть.
- * В app.js остались тонкие алиасы (doSync/scheduleSync/renderNet/getSyncInfo),
+ * В app.js остались тонкие алиасы (doSync/scheduleSync/getSyncInfo),
  * чтобы вызовы в save/renderStatus и контексте настроек не трогать.
  * Своё состояние (флаги, статус, метки времени синка) живёт здесь;
  * журнал и публикация — src/diag.js (этап 2), сюда пишем через него.
@@ -237,26 +237,6 @@ function setLight(color, blink) {
   });
 }
 
-/* Шапка ⇅: цвет — online/offline, подпись — скорость (downlink → МБ/с,
- * отдаёт не каждый браузер, на iPhone пусто). */
-function renderNet() {
-  var net = el('netStatus');
-  if (net) {
-    net.textContent = '⇅';
-    net.style.color = navigator.onLine ? '#2e9e44' : '#bbb';
-    net.title = navigator.onLine ? 'Есть сеть' : 'Нет сети';
-  }
-  var speed = '';
-  try {
-    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    if (conn && conn.downlink > 0) {
-      speed = String(Math.round(conn.downlink / 8 * 100) / 100).replace('.', ',') + ' МБ/с';
-    }
-  } catch (e) { speed = ''; }
-  var nt = el('netType');
-  if (nt) nt.textContent = (navigator.onLine && speed) ? speed : '';
-}
-
 /* --- Проверка новой версии: качает app.js мимо кэша SW --- */
 var lastCheck = 0;
 function checkUpdate() {
@@ -365,10 +345,8 @@ function init(ctx) {
   window.addEventListener('pageshow', onForeground);
   window.addEventListener('online', function () {
     if (planCheck) planCheck();
-    renderNet();
     doSync();
   });
-  window.addEventListener('offline', renderNet);
   /* Потеря фокуса полем задачи — добираем отложенный авто-синк. */
   document.addEventListener('focusout', function (e) {
     try {
@@ -376,9 +354,6 @@ function init(ctx) {
       if (t && t.classList && t.classList.contains('tinput')) flushFocusDeferred();
     } catch (x) {}
   });
-  if (navigator.connection && navigator.connection.addEventListener) {
-    navigator.connection.addEventListener('change', renderNet);
-  }
 }
 
 var api = {
@@ -386,7 +361,6 @@ var api = {
   doSync: doSync,
   scheduleSync: scheduleSync,
   setLight: setLight,
-  renderNet: renderNet,
   checkUpdate: checkUpdate,
   pokeSwUpdate: pokeSwUpdate,
   setupPolling: setupPolling,

@@ -12,7 +12,7 @@
  * в app.js, читаются через геттеры контекста).
  * UMD: браузер (window.EBRender) + Node (module.exports) для тестов.
  *
- * Контекст ctx: L, getState, getVersion, renderNet, getSyncInfo,
+ * Контекст ctx: L, getState, getVersion, getSyncInfo,
  *   getLastAction, getBoot, updateHistoryButtons, lineTasks, planTasks,
  *   fullList, lineIndent, getCollapsed, isDoneHidden, toggleDoneHidden,
  *   snapFull, pushUndo, wireLineInput, deleteEmptyTask, openDuration,
@@ -933,7 +933,6 @@ function centerActiveLine() {
 
 function renderStatus() {
   var state = C.getState();
-  C.renderNet();
   var s = el('status');
   /* Строка статуса и на странице планирования (v250): #planStatus внутри
    * #planPage — основной #status уходит под полноэкранный план (z 44).

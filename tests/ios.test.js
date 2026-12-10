@@ -236,11 +236,14 @@ describe('устойчивость к рассинхрону кэшей', () => 
     assert.ok(trigSrc.includes("n.textContent = '!'") &&
       trigSrc.includes("var warn = color === 'red';"),
       'нет «!» поверх квадратика при ошибке');
-    assert.ok(trigSrc.includes('function renderNet()') && trigSrc.includes("net.textContent = '⇅'") &&
-      trigSrc.includes("' МБ/с'") && trigSrc.includes("addEventListener('offline', renderNet)"),
-      'нет индикатора сети (цвет/МБ/с) в шапке');
-    assert.ok(html.includes('id="netStatus"') && html.includes('id="netType"'),
-      'нет элементов сети в шапке');
+    /* v266: значок сети (⇅ + скорость МБ/с) убран из шапки по заказу
+     * хозяина — не используется. Элементов и логики быть не должно. */
+    assert.ok(!trigSrc.includes('function renderNet()') && !trigSrc.includes("el('netStatus')") &&
+      !trigSrc.includes("' МБ/с'"),
+      'логика индикатора сети в src/triggers.js осталась');
+    assert.ok(!html.includes('id="netStatus"') && !html.includes('id="netType"') &&
+      !html.includes('netwrap'),
+      'элементы сети в шапке остались');
     /* v75: журнал синка уходит на сервер при github-ошибке (как в purchases). */
     assert.ok(diagSrc.includes('function maybePublishJournal()') &&
       trigSrc.includes("if (/github-/.test(lastErrMsg)) window.EBDiag.maybePublishJournal();") &&
@@ -1202,15 +1205,16 @@ describe('синк: триггеры и протокол', () => {
       'отложенный синк не добирается на focusout');
   });
   it('движок и триггеры — модуль src/triggers.js (этап 5)', () => {
-    for (const fn of ['scheduleSync', 'doSync', 'setLight', 'renderNet', 'checkUpdate',
+    for (const fn of ['scheduleSync', 'doSync', 'setLight', 'checkUpdate',
       'pokeSwUpdate', 'setupPolling', 'onReady', 'getSync', 'restoreLog', 'init']) {
       assert.ok(trigSrc.includes('function ' + fn), 'нет ' + fn + ' в src/triggers.js');
     }
     assert.ok(appSrc.includes('function doSync(force) { return window.EBTriggers.doSync(force); }') &&
       appSrc.includes('function scheduleSync() { return window.EBTriggers.scheduleSync(); }') &&
-      appSrc.includes('function renderNet() { window.EBTriggers.renderNet(); }') &&
       appSrc.includes('function getSyncInfo() { return window.EBTriggers.getSync(); }'),
       'app.js не ходит в синк через тонкие алиасы (вынос нечистый)');
+    assert.ok(!appSrc.includes('function renderNet') && !appSrc.includes('renderNet:'),
+      'алиас renderNet в app.js остался (v266 — значок сети убран)');
     assert.ok(!appSrc.includes('function setLight') && !appSrc.includes('function checkUpdate') &&
       !appSrc.includes('function pokeSwUpdate') && !appSrc.includes('function setupPolling'),
       'функции триггеров остались в app.js (вынос нечистый)');
@@ -1377,9 +1381,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v265 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v265'/.test(appSrc), 'APP_VERSION не v265');
-    assert.ok(/CACHE\s*=\s*'extbrain-v265'/.test(swSrc), 'CACHE не extbrain-v265');
+  it('APP_VERSION и CACHE — v266 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v266'/.test(appSrc), 'APP_VERSION не v266');
+    assert.ok(/CACHE\s*=\s*'extbrain-v266'/.test(swSrc), 'CACHE не extbrain-v266');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

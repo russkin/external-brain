@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v265';
+  var APP_VERSION = 'v266';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -481,7 +481,6 @@
    * и контексте настроек не трогать; своё состояние (флаги/статус/метки) — там. */
   function doSync(force) { return window.EBTriggers.doSync(force); }
   function scheduleSync() { return window.EBTriggers.scheduleSync(); }
-  function renderNet() { window.EBTriggers.renderNet(); }
   function getSyncInfo() { return window.EBTriggers.getSync(); }
 
   /* --- Рендер --- */
@@ -2736,7 +2735,6 @@
       L: L,
       getState: function () { return state; },
       getVersion: function () { return APP_VERSION; },
-      renderNet: renderNet,
       getSyncInfo: getSyncInfo,
       getLastAction: function () { return lastAction; },
       getBoot: function () { return { error: bootError, stack: bootStack }; },
@@ -2777,7 +2775,7 @@
       window._deferredPrompt = e;
     });
     /* Возврат на вкладку/сеть — подписки модуля triggers (этап 5):
-     * три события возврата (в т.ч. bfcache), online/offline/connection. */
+     * три события возврата (в т.ч. bfcache) и online. */
   }
 
   function boot() {
