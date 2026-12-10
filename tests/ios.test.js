@@ -1381,9 +1381,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v266 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v266'/.test(appSrc), 'APP_VERSION не v266');
-    assert.ok(/CACHE\s*=\s*'extbrain-v266'/.test(swSrc), 'CACHE не extbrain-v266');
+  it('APP_VERSION и CACHE — v267 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v267'/.test(appSrc), 'APP_VERSION не v267');
+    assert.ok(/CACHE\s*=\s*'extbrain-v267'/.test(swSrc), 'CACHE не extbrain-v267');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -1956,6 +1956,34 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     assert.ok(/askPlanDate\(cur, curRep\)/.test(appSrc), 'openPlanDate не отдаёт текущий повтор');
     assert.ok(/dateRepeatCtl\.set\(null\)/.test(aBlock),
       'закрытие не обнуляет контролы (предзаполнение следующего окна)');
+  });
+  it('v267: подсказка повтора — ⓘ в форме, окно с инструкцией и примером', () => {
+    /* Кнопка сразу после подписи «Повторять», только в форме создания:
+     * в модалке даты общая модалка одна — окно подсказки перекрыло бы
+     * окно даты (там свои обработчики поля/OK в замыкании). */
+    assert.ok(/id="planRepeatLbl"[\s\S]{0,200}id="planRepeatInfo"/.test(html),
+      'ⓘ не рядом с «Повторять»');
+    assert.ok(!html.includes('id="dateRepeatInfo"'),
+      'в модалке даты кнопки быть не должно');
+    assert.ok(/\.repinfo \{[^}]*display: none/.test(html), 'нет CSS .repinfo');
+    /* Показ/скрытие вместе с флагом, тап — окно подсказки. */
+    assert.ok(/info\.style\.display = onFlag \? 'inline-flex' : 'none'/.test(appSrc),
+      'кнопка не привязана к флагу «Повторять»');
+    assert.ok(/prefix \+ 'Info', 'click'/.test(appSrc), 'нет подписки на тап ⓘ');
+    var iH = appSrc.indexOf('function askRepeatHelp');
+    assert.ok(iH > -1, 'нет askRepeatHelp');
+    var hBlock = appSrc.slice(iH, appSrc.indexOf('function makeRepeatControls', iH));
+    assert.ok(hBlock.includes('Как настроить повтор') &&
+      hBlock.includes('дни — каждые N дней') &&
+      hBlock.includes('день недели в месяце'),
+      'в подсказке нет описания единиц повтора');
+    assert.ok(hBlock.includes('14.08.2026') &&
+      hBlock.includes('«2-я» и «пятница»') &&
+      hBlock.includes('раз в N месяцев'),
+      'нет примера «вторая пятница августа каждый год»');
+    assert.ok(/ok\.textContent = 'Закрыть'/.test(hBlock) && /modalBack/.test(hBlock) &&
+      /input\.style\.display = 'none'/.test(hBlock),
+      'окно не паттерна askPlanNotify («Закрыть», без поля ввода)');
   });
   it('повтор: строка плана — бейдж ↻ из repeatLabel над меткой времени (v216)', () => {
     assert.ok(/repeat: L\.getRepeat\(t\)/.test(rendSrc), 'renderPlanLines не передаёт повтор');

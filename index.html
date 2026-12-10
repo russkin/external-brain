@@ -302,6 +302,12 @@
       font-size: 14px; padding: 5px 6px; border: 1px solid #ccc;
       border-radius: 8px; background: #fff; color: #333; }
     #planRepeatHint, #dateRepeatHint { font-size: 13px; color: #888; }
+    /* Подсказка повтора (v267): ⓘ справа от «Повторять» в форме создания;
+     * по умолчанию скрыта, показывает refresh вместе с флагом. */
+    .repinfo { display: none; width: 26px; height: 26px; padding: 0;
+      align-items: center; justify-content: center; flex: none;
+      font-size: 15px; line-height: 1; border: 1px solid #ccc;
+      border-radius: 50%; background: #fff; color: #555; cursor: pointer; }
     /* Ошибка формы плана (v199): краснеет НЕЗАПОЛНЕННОЕ поле — название
      * или дата. Краснеет и рамка, и outline фокуса (дефолтный чёрный
      * перекрывал бы рамку, пока поле активно). Снимается при вводе. */
@@ -468,6 +474,7 @@
              N в нём читается как «раз в N мес.» (подсказка). -->
         <div id="planRepeatRow">
           <label id="planRepeatLbl"><input type="checkbox" id="planRepeatChk" /> Повторять</label>
+          <button type="button" id="planRepeatInfo" class="repinfo" title="Как настроить повтор" aria-label="Как настроить повтор">ⓘ</button>
           <span id="planRepeatStep">
             <button type="button" id="planRepeatMinus" class="repstep" aria-label="Меньше">−</button>
             <b id="planRepeatEvery">1</b>

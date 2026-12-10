@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v266';
+  var APP_VERSION = 'v267';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -247,6 +247,45 @@
    *   get()  → {every, unit[, ordinal, weekday]} | null (чекбокс выкл)
    *   set(rp)→ предзаполнить из повтора плана (null — выключить)
    * Нормализация — L.normRepeatObj (та же, что в store/sync). */
+
+  /* Подсказка по повторам (v267): ⓘ справа от «Повторять» в форме
+   * создания (в модалке даты кнопки нет — там та же общая модалка, окно
+   * подсказки перекрыло бы окно даты). Текст статичный, окно — паттерн
+   * askPlanNotify: кнопка «Закрыть», поле ввода и Отмена скрыты, дефолты
+   * кнопок возвращаются при закрытии. */
+  function askRepeatHelp() {
+    var back = el('modalBack'), text = el('modalText'), input = el('modalInput');
+    var ok = el('modalOk'), cancel = el('modalCancel'), clearBtn = el('modalClear');
+    if (!back || !text || !ok) return;
+    text.textContent = [
+      'Как настроить повтор',
+      '',
+      'дни — каждые N дней от даты плана.',
+      'недели — каждые N недель; день недели берётся из даты плана.',
+      'месяцы — каждые N месяцев тем же числом. 31-е в коротком месяце сработает последний день: 31.01 → 28.02 → 31.03.',
+      'годы — каждые N лет в тот же день и месяц.',
+      'день недели в месяце — нужный день недели по счёту, например «2-я пятница» месяца; здесь N означает «раз в N месяцев».',
+      '',
+      'Пример: вторая пятница августа каждый год',
+      '1) Дата плана — 14.08.2026: это вторая пятница августа, месяц задаёт повтор.',
+      '2) «Повторять»: единица «день недели в месяце», N = 12 (раз в 12 мес.).',
+      '3) Второй ряд: «2-я» и «пятница».',
+      'Дата не должна быть позже второй пятницы августа — иначе план подгонит на сентябрь.'
+    ].join('\n');
+    if (input) input.style.display = 'none';
+    if (clearBtn) clearBtn.style.display = 'none';
+    if (cancel) cancel.style.display = 'none';
+    ok.textContent = 'Закрыть';
+    back.classList.add('open');
+    ok.onclick = function () {
+      back.classList.remove('open');
+      ok.onclick = null;
+      if (cancel) { cancel.onclick = null; cancel.style.display = ''; }
+      if (input) input.style.display = '';
+      ok.textContent = 'OK';
+    };
+  }
+
   function makeRepeatControls(prefix) {
     var chk = on(prefix + 'Chk', 'change', function () { refresh(); });
     if (!chk) return null;
@@ -254,6 +293,7 @@
     var every = el(prefix + 'Every'), unit = el(prefix + 'Unit');
     var ord = el(prefix + 'Ordinal'), wkd = el(prefix + 'Weekday');
     var hint = el(prefix + 'Hint');
+    var info = on(prefix + 'Info', 'click', function () { askRepeatHelp(); });
     function everyNum() {
       var n = every ? parseInt(every.textContent, 10) : 0;
       return n > 0 ? n : 1;
@@ -263,6 +303,7 @@
       var isWd = !!unit && unit.value === 'weekday';
       if (step) step.style.display = onFlag ? 'inline-flex' : 'none';
       if (wd) wd.style.display = onFlag && isWd ? 'inline-flex' : 'none';
+      if (info) info.style.display = onFlag ? 'inline-flex' : 'none';
       /* N в weekday-режиме — интервал «раз в N мес.», подсказка его и
        * оговаривает (в обычных режимах единицу называет select). */
       if (hint) hint.textContent = isWd ? 'раз в ' + everyNum() + ' мес.' : '';
