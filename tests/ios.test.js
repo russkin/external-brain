@@ -1337,6 +1337,27 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(rendSrc.includes('if (visTop >= hh + gap && visBottom <= vh - gap) return;'),
       'видимое поле тоже двигают');
   });
+  it('v268: позиция редактирования — скролл держится при закрытии клавиатуры', () => {
+    assert.ok(rendSrc.includes('function restoreEditScroll') &&
+      rendSrc.includes('function trackEditScroll') &&
+      rendSrc.includes('function onVvResizeEdit'),
+      'нет восстановления позиции редактирования');
+    assert.ok(rendSrc.includes('editScrollY'), 'нет editScrollY');
+    /* Сохранение — после centerActiveLine (порядок подписок в init). */
+    var iC = rendSrc.indexOf("addEventListener('focusin', centerActiveLine");
+    var iE = rendSrc.indexOf('editScrollY = window.pageYOffset', iC);
+    assert.ok(iC !== -1 && iE > iC, 'сохранение позиции не после centerActiveLine');
+    /* Детект закрытия — рост вьюпорта, второй заход — через таймер. */
+    assert.ok(rendSrc.includes("addEventListener('resize', onVvResizeEdit"),
+      'нет подписки на закрытие клавиатуры');
+    assert.ok(/h > vvLastH \+ \d+/.test(rendSrc), 'рост вьюпорта не меряется');
+    assert.ok(rendSrc.includes('}, 150)'), 'нет второго захода восстановления');
+    /* Позицию обновляем только при открытой клавиатуре — иначе откат
+     * браузера перётёр бы запомненное до восстановления. */
+    assert.ok(/vh > ih - \d+/.test(rendSrc), 'нет отсева прокрутки при закрытой клавиатуре');
+    /* Чужое поле ввода (поиск/план/модалка) обнуляет позицию. */
+    assert.ok(rendSrc.includes('editScrollY = null'), 'позиция не сбрасывается у чужого поля');
+  });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
     assert.ok(syncSrc.includes('normalizeTasks'), 'нет normalizeTasks в sync');
@@ -1381,9 +1402,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v267 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v267'/.test(appSrc), 'APP_VERSION не v267');
-    assert.ok(/CACHE\s*=\s*'extbrain-v267'/.test(swSrc), 'CACHE не extbrain-v267');
+  it('APP_VERSION и CACHE — v268 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v268'/.test(appSrc), 'APP_VERSION не v268');
+    assert.ok(/CACHE\s*=\s*'extbrain-v268'/.test(swSrc), 'CACHE не extbrain-v268');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

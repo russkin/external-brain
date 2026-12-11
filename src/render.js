@@ -931,6 +931,59 @@ function centerActiveLine() {
   try { window.scrollTo(0, Math.round(target)); } catch (x) {}
 }
 
+/* Позиция редактирования (v268): пока клавиатура открыта, держим скролл,
+ * бывший при редактировании; закрытие клавиатуры (рост visualViewport)
+ * возвращает его — браузер иначе откатывает прокрутку на позицию до
+ * фокуса («задача съезжает вниз»). editScrollY — последняя позиция при
+ * открытой клавиатуре; чужое поле ввода (поиск, план, модалка) её
+ * обнуляет — там своя логика скролла. vvLastH — предыдущая высота
+ * визуального вьюпорта: рост на 80+ px — клавиатура закрылась. */
+var editScrollY = null;
+var vvLastH = 0;
+
+function restoreEditScroll() {
+  if (editScrollY == null) return;
+  var y = editScrollY;
+  try { window.scrollTo(0, y); } catch (x) {}
+  /* Браузер может дотянуть прокрутку уже после нас — второй заход. */
+  setTimeout(function () {
+    try {
+      if (editScrollY !== y) return;
+      var cur = window.pageYOffset || 0;
+      if (Math.abs(cur - y) > 1) window.scrollTo(0, y);
+      var ae = document.activeElement;
+      if (!(ae && ae.classList && ae.classList.contains('tinput'))) editScrollY = null;
+    } catch (x) {}
+  }, 150);
+}
+
+/* Обновляем позицию только пока клавиатура открыта (вьюпорт заметно
+ * меньше окна) — иначе откат браузера при закрытии перётёр бы
+ * запомненное значение ещё до restore. */
+function trackEditScroll() {
+  try {
+    if (editScrollY == null) return;
+    var vv = window.visualViewport;
+    var vh = vv ? (vv.height || 0) : 0;
+    var ih = window.innerHeight || 0;
+    if (!(vh > 0) || !(ih > 0) || vh > ih - 80) return;
+    var ae = document.activeElement;
+    if (!(ae && ae.classList && ae.classList.contains('tinput'))) return;
+    editScrollY = window.pageYOffset || 0;
+  } catch (x) {}
+}
+
+function onVvResizeEdit() {
+  try {
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var h = vv.height || 0;
+    var grew = h > vvLastH + 80;
+    vvLastH = h;
+    if (grew) restoreEditScroll();
+  } catch (x) {}
+}
+
 function renderStatus() {
   var state = C.getState();
   var s = el('status');
@@ -1012,6 +1065,27 @@ function init(ctx) {
       if (blurTimer) { try { clearTimeout(blurTimer); } catch (x) {} blurTimer = null; }
     });
     document.addEventListener('focusin', centerActiveLine);
+    /* Позиция редактирования (v268): сохраняем ПОСЛЕ centerActiveLine
+     * (порядок подписок), при росте вьюпорта (закрытие клавиатуры)
+     * возвращаем. Фокус на чужом поле ввода обнуляет позицию. */
+    try {
+      if (window.visualViewport) {
+        vvLastH = window.visualViewport.height || 0;
+        window.visualViewport.addEventListener('resize', onVvResizeEdit);
+      }
+      window.addEventListener('scroll', trackEditScroll, true);
+      document.addEventListener('focusin', function (e) {
+        try {
+          var t = e && e.target;
+          if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+          if (t.classList && t.classList.contains('tinput')) {
+            editScrollY = window.pageYOffset || 0;
+          } else {
+            editScrollY = null;
+          }
+        } catch (x) {}
+      });
+    } catch (x) {}
     /* Пересчёт при отпускании: settled-события иногда не приходят вовсе —
      * принудительный пересчёт на touchend лечит без ожидания событий. */
     function touchUp() {
