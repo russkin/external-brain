@@ -1362,11 +1362,33 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(rendSrc.includes('setTimeout(attempt, 150)') &&
       rendSrc.includes('setTimeout(attempt, 400)') &&
       rendSrc.includes('setTimeout(attempt, 700)'), 'возврат без повторных заходов');
-    /* Позицию обновляем только при открытой клавиатуре. */
-    assert.ok(rendSrc.includes('!kbEditOpen'),
-      'нет отсева прокрутки при закрытой клавиатуре');
+    /* Позицию обновляем только при открытой клавиатуре; скролл-слушатель
+     * передаёт явный false (Event пришёл бы truthy и попал бы в ветку
+     * добра). */
+    assert.ok(rendSrc.includes('kbEditOpen &&') &&
+      rendSrc.includes('trackEditScroll(false)'),
+      'нет отсева прокрутки при закрытой клавиатуре / флаг слушателя');
     /* Чужое поле ввода (поиск/план/модалка) обнуляет позицию. */
     assert.ok(rendSrc.includes('editScrollY = null'), 'позиция не сбрасывается у чужого поля');
+  });
+  it('v270: телеметрия позиции редактирования — строка «Позиция:» в ⓘ', () => {
+    /* Кольцо в render.js, строка в diagText (оба ключа — одинаковые). */
+    assert.ok(rendSrc.includes('external-brain-editpos-v1') &&
+      rendSrc.includes('function epLog'), 'нет кольца телеметрии в render');
+    assert.ok(diagSrc.includes('external-brain-editpos-v1') &&
+      diagSrc.includes('Позиция: '), 'диагностика не читает кольцо');
+    /* Одна правка = один журнал: кольцо сбрасывается при фокусе на строке. */
+    assert.ok(/contains\('tinput'\)[\s\S]{0,240}removeItem\(EP_KEY\)/.test(rendSrc),
+      'кольцо не сбрасывается при фокусе на строке');
+    /* Хуки: события вьюпорта, открытие/закрытие клавиатуры, запись
+     * позиции, скролл без записи, заходы возврата. */
+    assert.ok(rendSrc.includes("epLog('v:'"), 'нет лога событий вьюпорта');
+    assert.ok(rendSrc.includes("epLog('open')") &&
+      rendSrc.includes("epLog('close to='"),
+      'нет лога открытия/закрытия клавиатуры');
+    assert.ok(rendSrc.includes("'c:' : 't:'"), 'нет лога записи позиции');
+    assert.ok(rendSrc.includes("epLog('s:'"), 'нет лога скролла без записи');
+    assert.ok(rendSrc.includes("epLog('r'"), 'нет лога заходов возврата');
   });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
@@ -1412,9 +1434,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v269 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v269'/.test(appSrc), 'APP_VERSION не v269');
-    assert.ok(/CACHE\s*=\s*'extbrain-v269'/.test(swSrc), 'CACHE не extbrain-v269');
+  it('APP_VERSION и CACHE — v270 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v270'/.test(appSrc), 'APP_VERSION не v270');
+    assert.ok(/CACHE\s*=\s*'extbrain-v270'/.test(swSrc), 'CACHE не extbrain-v270');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

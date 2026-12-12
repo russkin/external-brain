@@ -947,14 +947,40 @@ var editScrollY = null;
 var kbEditOpen = false;
 var vvBaseH = 0;
 
+/* Телеметрия позиции (v270, ВРЕМЕННАЯ — для разбора бага «позиция при
+ * закрытии клавиатуры», выпилить по команде): кольцо в localStorage —
+ * события вьюпорта, что запомнили, что вернули. Сбрасывается при каждом
+ * фокусе на строке (одна правка = один журнал); строку «Позиция:»
+ * печатает diagText. Как читать: `v:h/base:k:e` — событие вьюпорта
+ * (высота/база/флаг клавиатуры/есть ли позиция), `open`/`close` —
+ * смена флага, `t:`/`c:` — запись позиции (скролл/добор), `s:` — скролл
+ * БЕЗ записи (при закрытой клавиатуре — чужой откат, `/k0`), `rN:to->cur`
+ * — заход N возврата (целевая → фактическая после scrollTo). */
+var EP_KEY = 'external-brain-editpos-v1';
+var epLastScroll = -1;
+
+function epLog(s) {
+  try {
+    var a = [];
+    try { a = JSON.parse(localStorage.getItem(EP_KEY) || '[]'); } catch (x) { a = []; }
+    if (!Array.isArray(a)) a = [];
+    a.push({ at: Date.now(), s: String(s) });
+    while (a.length > 40) a.shift();
+    localStorage.setItem(EP_KEY, JSON.stringify(a));
+  } catch (x) {}
+}
+
 function restoreEditScroll() {
   if (editScrollY == null) return;
   var y = editScrollY;
+  var n = 0;
   function attempt() {
+    var k = n++;
     try {
       if (editScrollY !== y) return;
       var cur = window.pageYOffset || 0;
       if (Math.abs(cur - y) > 1) window.scrollTo(0, y);
+      epLog('r' + k + ':' + y + '->' + (window.pageYOffset || 0));
       var ae = document.activeElement;
       if (!(ae && ae.classList && ae.classList.contains('tinput'))) editScrollY = null;
     } catch (x) {}
@@ -969,13 +995,24 @@ function restoreEditScroll() {
 
 /* Обновляем позицию только пока клавиатура открыта (kbEditOpen) —
  * иначе откат браузера при закрытии перётёр бы запомненное значение
- * ещё до restore. */
-function trackEditScroll() {
+ * ещё до restore. Скроллы при закрытой клавиатуре пишем в журнал, но
+ * НЕ запоминаем — по ним видно, кто и когда увёл страницу. fromTimer —
+ * добор settled-позиции после открытия (скролл-слушатель передаёт false). */
+function trackEditScroll(fromTimer) {
   try {
-    if (editScrollY == null || !kbEditOpen) return;
+    if (editScrollY == null) return;
+    var y = window.pageYOffset || 0;
     var ae = document.activeElement;
-    if (!(ae && ae.classList && ae.classList.contains('tinput'))) return;
-    editScrollY = window.pageYOffset || 0;
+    var isT = !!(ae && ae.classList && ae.classList.contains('tinput'));
+    if (kbEditOpen && isT) {
+      if (y !== editScrollY) {
+        editScrollY = y;
+        epLog((fromTimer ? 'c:' : 't:') + y);
+      }
+    } else if (!fromTimer && y !== epLastScroll) {
+      epLastScroll = y;
+      epLog('s:' + y + (kbEditOpen ? '' : '/k0'));
+    }
   } catch (x) {}
 }
 
@@ -988,16 +1025,20 @@ function onVvResizeEdit() {
     /* База — высота закрытого вьюпорта (high-water): при закрытой
      * клавиатуре текущая высота её не меньше, при открытой — не растёт. */
     if (h > vvBaseH) vvBaseH = h;
+    epLog('v:' + h + '/' + vvBaseH + ':' + (kbEditOpen ? 1 : 0) +
+      ':' + (editScrollY == null ? 0 : 1));
     if (editScrollY == null || !(vvBaseH > 0)) return;
     if (h < vvBaseH - 80) {
       if (!kbEditOpen) {
         kbEditOpen = true;
+        epLog('open');
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
-        setTimeout(trackEditScroll, 300);
+        setTimeout(function () { trackEditScroll(true); }, 300);
       }
     } else if (kbEditOpen) {
       kbEditOpen = false;
+      epLog('close to=' + editScrollY);
       restoreEditScroll();
     }
   } catch (x) {}
@@ -1092,19 +1133,27 @@ function init(ctx) {
         vvBaseH = window.visualViewport.height || 0;
         window.visualViewport.addEventListener('resize', onVvResizeEdit);
       }
-      window.addEventListener('scroll', trackEditScroll, true);
+      /* Слушатель передаёт явный флаг: события scroll приходят с Event
+       * (truthy) — без обёртки ветка добра приняла бы его за таймер. */
+      window.addEventListener('scroll', function () { trackEditScroll(false); }, true);
       document.addEventListener('focusin', function (e) {
         try {
           var t = e && e.target;
           if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
           if (t.classList && t.classList.contains('tinput')) {
             editScrollY = window.pageYOffset || 0;
+            /* Телеметрия (v270): одна правка = один журнал —
+             * кольцо сбрасываем при каждом фокусе на строке. */
+            try { localStorage.removeItem(EP_KEY); } catch (x) {}
+            epLastScroll = -1;
+            epLog('f:' + (window.pageYOffset || 0));
             /* База закрытого вьюпорта: при уже открытой клавиатуре
              * (переключение полей) текущая высота меньше — не трогаем. */
             var evv = window.visualViewport;
             var eh = evv ? (evv.height || 0) : 0;
             if (eh > vvBaseH) vvBaseH = eh;
           } else {
+            if (editScrollY != null) epLog('fx');
             editScrollY = null;
           }
         } catch (x) {}
