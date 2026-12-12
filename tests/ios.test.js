@@ -1337,7 +1337,7 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(rendSrc.includes('if (visTop >= hh + gap && visBottom <= vh - gap) return;'),
       'видимое поле тоже двигают');
   });
-  it('v268: позиция редактирования — скролл держится при закрытии клавиатуры', () => {
+  it('v269: позиция редактирования — скролл держится при закрытии клавиатуры', () => {
     assert.ok(rendSrc.includes('function restoreEditScroll') &&
       rendSrc.includes('function trackEditScroll') &&
       rendSrc.includes('function onVvResizeEdit'),
@@ -1347,14 +1347,24 @@ describe('синк: триггеры и протокол', () => {
     var iC = rendSrc.indexOf("addEventListener('focusin', centerActiveLine");
     var iE = rendSrc.indexOf('editScrollY = window.pageYOffset', iC);
     assert.ok(iC !== -1 && iE > iC, 'сохранение позиции не после centerActiveLine');
-    /* Детект закрытия — рост вьюпорта, второй заход — через таймер. */
+    /* Детект — база закрытого вьюпорта vvBaseH, а НЕ сравнение vv с
+     * innerHeight: на Android Chrome (resizes-content) уменьшаются оба
+     * и старый отсев (v268) никогда не срабатывал. */
     assert.ok(rendSrc.includes("addEventListener('resize', onVvResizeEdit"),
       'нет подписки на закрытие клавиатуры');
-    assert.ok(/h > vvLastH \+ \d+/.test(rendSrc), 'рост вьюпорта не меряется');
-    assert.ok(rendSrc.includes('}, 150)'), 'нет второго захода восстановления');
-    /* Позицию обновляем только при открытой клавиатуре — иначе откат
-     * браузера перётёр бы запомненное до восстановления. */
-    assert.ok(/vh > ih - \d+/.test(rendSrc), 'нет отсева прокрутки при закрытой клавиатуре');
+    assert.ok(!rendSrc.includes('vh > ih'),
+      'старый отсев vv/ih остался — на resizes-content не работает');
+    assert.ok(rendSrc.includes('kbEditOpen'), 'нет флага открытой клавиатуры');
+    assert.ok(/h < \w+ - \d+/.test(rendSrc), 'открытие клавиатуры не меряется');
+    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,120}restoreEditScroll\(\)/.test(rendSrc),
+      'возврат к базе не вызывает restoreEditScroll');
+    /* Возврат — несколько заходов, обгоняем позднюю прокрутку браузера. */
+    assert.ok(rendSrc.includes('setTimeout(attempt, 150)') &&
+      rendSrc.includes('setTimeout(attempt, 400)') &&
+      rendSrc.includes('setTimeout(attempt, 700)'), 'возврат без повторных заходов');
+    /* Позицию обновляем только при открытой клавиатуре. */
+    assert.ok(rendSrc.includes('!kbEditOpen'),
+      'нет отсева прокрутки при закрытой клавиатуре');
     /* Чужое поле ввода (поиск/план/модалка) обнуляет позицию. */
     assert.ok(rendSrc.includes('editScrollY = null'), 'позиция не сбрасывается у чужого поля');
   });
@@ -1402,9 +1412,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v268 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v268'/.test(appSrc), 'APP_VERSION не v268');
-    assert.ok(/CACHE\s*=\s*'extbrain-v268'/.test(swSrc), 'CACHE не extbrain-v268');
+  it('APP_VERSION и CACHE — v269 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v269'/.test(appSrc), 'APP_VERSION не v269');
+    assert.ok(/CACHE\s*=\s*'extbrain-v269'/.test(swSrc), 'CACHE не extbrain-v269');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

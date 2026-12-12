@@ -931,22 +931,26 @@ function centerActiveLine() {
   try { window.scrollTo(0, Math.round(target)); } catch (x) {}
 }
 
-/* Позиция редактирования (v268): пока клавиатура открыта, держим скролл,
- * бывший при редактировании; закрытие клавиатуры (рост visualViewport)
+/* Позиция редактирования (v268, детект v269): пока клавиатура открыта,
+ * держим скролл, бывший при редактировании; закрытие клавиатуры
  * возвращает его — браузер иначе откатывает прокрутку на позицию до
  * фокуса («задача съезжает вниз»). editScrollY — последняя позиция при
  * открытой клавиатуре; чужое поле ввода (поиск, план, модалка) её
- * обнуляет — там своя логика скролла. vvLastH — предыдущая высота
- * визуального вьюпорта: рост на 80+ px — клавиатура закрылась. */
+ * обнуляет — там своя логика скролла.
+ * Клавиатура меряется НЕ сравнением vv с innerHeight (v268: на Android
+ * Chrome `resizes-content` уменьшаются оба — отсев никогда не срабатывал,
+ * позиция оставалась до правок и возврат уводил назад), а базой
+ * vvBaseH — высота закрытого вьюпорта (растёт только вверх): высота
+ * на 80+ px ниже базы — клавиатура открыта (kbEditOpen), возврат к
+ * базе — закрыта, заморозка и restore. */
 var editScrollY = null;
-var vvLastH = 0;
+var kbEditOpen = false;
+var vvBaseH = 0;
 
 function restoreEditScroll() {
   if (editScrollY == null) return;
   var y = editScrollY;
-  try { window.scrollTo(0, y); } catch (x) {}
-  /* Браузер может дотянуть прокрутку уже после нас — второй заход. */
-  setTimeout(function () {
+  function attempt() {
     try {
       if (editScrollY !== y) return;
       var cur = window.pageYOffset || 0;
@@ -954,19 +958,21 @@ function restoreEditScroll() {
       var ae = document.activeElement;
       if (!(ae && ae.classList && ae.classList.contains('tinput'))) editScrollY = null;
     } catch (x) {}
-  }, 150);
+  }
+  attempt();
+  /* Браузер дотягивает прокрутку после анимации закрытия — повторяем
+   * несколько раз, пока позиция не «прилипнет». */
+  setTimeout(attempt, 150);
+  setTimeout(attempt, 400);
+  setTimeout(attempt, 700);
 }
 
-/* Обновляем позицию только пока клавиатура открыта (вьюпорт заметно
- * меньше окна) — иначе откат браузера при закрытии перётёр бы
- * запомненное значение ещё до restore. */
+/* Обновляем позицию только пока клавиатура открыта (kbEditOpen) —
+ * иначе откат браузера при закрытии перётёр бы запомненное значение
+ * ещё до restore. */
 function trackEditScroll() {
   try {
-    if (editScrollY == null) return;
-    var vv = window.visualViewport;
-    var vh = vv ? (vv.height || 0) : 0;
-    var ih = window.innerHeight || 0;
-    if (!(vh > 0) || !(ih > 0) || vh > ih - 80) return;
+    if (editScrollY == null || !kbEditOpen) return;
     var ae = document.activeElement;
     if (!(ae && ae.classList && ae.classList.contains('tinput'))) return;
     editScrollY = window.pageYOffset || 0;
@@ -978,9 +984,22 @@ function onVvResizeEdit() {
     var vv = window.visualViewport;
     if (!vv) return;
     var h = vv.height || 0;
-    var grew = h > vvLastH + 80;
-    vvLastH = h;
-    if (grew) restoreEditScroll();
+    if (!(h > 0)) return;
+    /* База — высота закрытого вьюпорта (high-water): при закрытой
+     * клавиатуре текущая высота её не меньше, при открытой — не растёт. */
+    if (h > vvBaseH) vvBaseH = h;
+    if (editScrollY == null || !(vvBaseH > 0)) return;
+    if (h < vvBaseH - 80) {
+      if (!kbEditOpen) {
+        kbEditOpen = true;
+        /* Нативный скролл «в вид» может прийти позже resize —
+         * добираем settled-позицию. */
+        setTimeout(trackEditScroll, 300);
+      }
+    } else if (kbEditOpen) {
+      kbEditOpen = false;
+      restoreEditScroll();
+    }
   } catch (x) {}
 }
 
@@ -1065,12 +1084,12 @@ function init(ctx) {
       if (blurTimer) { try { clearTimeout(blurTimer); } catch (x) {} blurTimer = null; }
     });
     document.addEventListener('focusin', centerActiveLine);
-    /* Позиция редактирования (v268): сохраняем ПОСЛЕ centerActiveLine
-     * (порядок подписок), при росте вьюпорта (закрытие клавиатуры)
+    /* Позиция редактирования (v268, детект v269): сохраняем ПОСЛЕ
+     * centerActiveLine (порядок подписок), при закрытии клавиатуры
      * возвращаем. Фокус на чужом поле ввода обнуляет позицию. */
     try {
       if (window.visualViewport) {
-        vvLastH = window.visualViewport.height || 0;
+        vvBaseH = window.visualViewport.height || 0;
         window.visualViewport.addEventListener('resize', onVvResizeEdit);
       }
       window.addEventListener('scroll', trackEditScroll, true);
@@ -1080,6 +1099,11 @@ function init(ctx) {
           if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
           if (t.classList && t.classList.contains('tinput')) {
             editScrollY = window.pageYOffset || 0;
+            /* База закрытого вьюпорта: при уже открытой клавиатуре
+             * (переключение полей) текущая высота меньше — не трогаем. */
+            var evv = window.visualViewport;
+            var eh = evv ? (evv.height || 0) : 0;
+            if (eh > vvBaseH) vvBaseH = eh;
           } else {
             editScrollY = null;
           }
