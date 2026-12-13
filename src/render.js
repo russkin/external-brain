@@ -951,8 +951,18 @@ function centerActiveLine() {
  * позиция оставалась до правок и возврат уводил назад), а базой
  * vvBaseH — высота закрытого вьюпорта (растёт только вверх): высота
  * на 80+ px ниже базы — клавиатура открыта (kbEditOpen), возврат к
- * базе — закрыта, editCloseSeen и restore. */
+ * базе — закрыта, editCloseSeen и restore.
+ * Позиция СОСТАВНАЯ (v272): visual viewport может панорамировать
+ * (resizes-visual, Android Chrome) — сдвиг идёт через vv.offsetTop,
+ * а не pageYOffset (прогон v271: close to=38, r0..r3 38->38 — restore
+ * страницу не двигал, возвращался сам браузер со сбросом панорамы).
+ * editScrollY = pageYOffset + editPan, где editPan — последняя панорама
+ * vv.offsetTop > 0 за сессию: обвал в 0 при закрытии НЕ перёртывает
+ * запомненное (порядок событий «vv-scroll раньше resize»), на
+ * resizes-content (vo всегда 0) editPan=0 — поведение как v271.
+ * Панораму ловит подписка visualViewport 'scroll' → trackEditScroll. */
 var editScrollY = null;
+var editPan = 0;
 var kbEditOpen = false;
 var editCloseSeen = false;
 var vvBaseH = 0;
@@ -1009,17 +1019,24 @@ function restoreEditScroll() {
  * любой скролл во время правки. После close (editCloseSeen) скролл-слушатель
  * пишет в журнал, но НЕ запоминает — откат браузера не перёртывает
  * значение, пока идёт restore. fromTimer — добор settled-позиции после
- * открытия (скролл-слушатель передаёт false). */
+ * открытия (скролл-слушатель передаёт false). v272: сверху копится
+ * панорама vv.offsetTop (vo > 0) — итоговая цель pageYOffset + editPan. */
 function trackEditScroll(fromTimer) {
   try {
     if (editScrollY == null) return;
-    var y = window.pageYOffset || 0;
+    /* v272: панорама visual viewport копится отдельно и НЕ сбрасывается
+     * обвалом в 0 (close-сброс может прийти раньше resize). */
+    var vv = window.visualViewport;
+    var vo = vv ? (vv.offsetTop || 0) : 0;
+    if (vo > 0) editPan = vo;
+    var y = (window.pageYOffset || 0) + editPan;
     var ae = document.activeElement;
     var isT = !!(ae && ae.classList && ae.classList.contains('tinput'));
     if (!editCloseSeen && isT) {
       if (y !== editScrollY) {
         editScrollY = y;
-        epLog((fromTimer ? 'c:' : 't:') + y);
+        epLog((fromTimer ? 'c:' : 't:') + (window.pageYOffset || 0) +
+          '+' + editPan);
       }
     } else if (!fromTimer && y !== epLastScroll) {
       epLastScroll = y;
@@ -1146,6 +1163,10 @@ function init(ctx) {
       if (window.visualViewport) {
         vvBaseH = window.visualViewport.height || 0;
         window.visualViewport.addEventListener('resize', onVvResizeEdit);
+        /* v272: панорама vv (открытие/сброс при закрытии клавиатуры)
+         * не шлёт window scroll — слушаем и её. */
+        window.visualViewport.addEventListener('scroll',
+          function () { trackEditScroll(false); });
       }
       /* Слушатель передаёт явный флаг: события scroll приходят с Event
        * (truthy) — без обёртки ветка добра приняла бы его за таймер. */
@@ -1161,6 +1182,11 @@ function init(ctx) {
              * кольцо сбрасываем при каждом фокусе на строке. */
             try { localStorage.removeItem(EP_KEY); } catch (x) {}
             epLastScroll = -1;
+            /* v272: панорама уже открыта (переключение полей) —
+             * составная позиция с первого кадра. */
+            editPan = (window.visualViewport &&
+              window.visualViewport.offsetTop) || 0;
+            editScrollY += editPan;
             epLog('f:' + (window.pageYOffset || 0) + '/' +
               ((window.visualViewport && window.visualViewport.offsetTop) || 0));
             /* База закрытого вьюпорта: при уже открытой клавиатуре
@@ -1171,6 +1197,7 @@ function init(ctx) {
           } else {
             if (editScrollY != null) epLog('fx');
             editScrollY = null;
+            editPan = 0;
           }
         } catch (x) {}
       });

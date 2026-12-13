@@ -1417,6 +1417,23 @@ describe('синк: триггеры и протокол', () => {
       rendSrc.includes('visualViewport.offsetTop) || 0)'),
       'нет vv.offsetTop в телеметрии');
   });
+  it('v272: позиция = pageYOffset + панорама visualViewport', () => {
+    /* Прогон v271: close to=38, r0..r3 38->38 — restore страницу не
+     * двигал, сдвигала панорама vv.offsetTop (resizes-visual), её мы не
+     * слушали; при закрытии браузер сбрасывает её сам — вид возвращался. */
+    assert.ok(rendSrc.includes('var editPan'), 'нет editPan');
+    assert.ok(/if \(vo > 0\) editPan = vo/.test(rendSrc),
+      'панорама не накапливается / обвал в 0 при close не отсекается');
+    assert.ok(/\(window\.pageYOffset \|\| 0\) \+ editPan/.test(rendSrc),
+      'цель не составная (pageYOffset + панорама)');
+    assert.ok(/visualViewport\.addEventListener\('scroll',[\s\S]{0,120}trackEditScroll/.test(rendSrc),
+      'нет слушателя visualViewport scroll');
+    /* focusin: клавиатура уже открыта (переключение полей) — составная
+     * позиция с первого кадра, literal pageYOffset сохранён (v269-тест). */
+    assert.ok(/editScrollY = window\.pageYOffset \|\| 0;[\s\S]{0,600}editScrollY \+= editPan/.test(rendSrc),
+      'focusin не составляет позицию из панорамы');
+    assert.ok(rendSrc.includes('editPan = 0'), 'editPan не сбрасывается у чужого поля');
+  });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
     assert.ok(syncSrc.includes('normalizeTasks'), 'нет normalizeTasks в sync');
@@ -1461,9 +1478,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v271 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v271'/.test(appSrc), 'APP_VERSION не v271');
-    assert.ok(/CACHE\s*=\s*'extbrain-v271'/.test(swSrc), 'CACHE не extbrain-v271');
+  it('APP_VERSION и CACHE — v272 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v272'/.test(appSrc), 'APP_VERSION не v272');
+    assert.ok(/CACHE\s*=\s*'extbrain-v272'/.test(swSrc), 'CACHE не extbrain-v272');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
