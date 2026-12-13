@@ -931,30 +931,41 @@ function centerActiveLine() {
   try { window.scrollTo(0, Math.round(target)); } catch (x) {}
 }
 
-/* Позиция редактирования (v268, детект v269): пока клавиатура открыта,
- * держим скролл, бывший при редактировании; закрытие клавиатуры
+/* Позиция редактирования (v268, детект v269, запись v271): пока идёт
+ * правка, держим скролл, бывший при редактировании; закрытие клавиатуры
  * возвращает его — браузер иначе откатывает прокрутку на позицию до
- * фокуса («задача съезжает вниз»). editScrollY — последняя позиция при
- * открытой клавиатуре; чужое поле ввода (поиск, план, модалка) её
- * обнуляет — там своя логика скролла.
+ * фокуса («задача съезжает вниз»). editScrollY — последняя позиция за
+ * время правки; чужое поле ввода (поиск, план, модалка) её обнуляет —
+ * там своя логика скролла.
+ * Запись (v271): с focusin и до закрытия клавиатуры — КАЖДЫЙ скролл
+ * строки. Гейт «только пока kbEditOpen» (v269) пропускал критический
+ * scroll-into-view при открытии клавиатуры — он приходит до resize,
+ * ставящего флаг (+112 resize → +113 open), уходил в ветку «без
+ * записи», editScrollY оставался позицией до правок и restore сам
+ * уводил задачу назад (фото + кольцо 12.12.2026: close to=0, между
+ * open/close ни одной t:/c:-записи). Флаг editCloseSeen ставится в
+ * ветке close ДО restore — окно отката браузера после закрытия
+ * позицию больше не перёртывает.
  * Клавиатура меряется НЕ сравнением vv с innerHeight (v268: на Android
  * Chrome `resizes-content` уменьшаются оба — отсев никогда не срабатывал,
  * позиция оставалась до правок и возврат уводил назад), а базой
  * vvBaseH — высота закрытого вьюпорта (растёт только вверх): высота
  * на 80+ px ниже базы — клавиатура открыта (kbEditOpen), возврат к
- * базе — закрыта, заморозка и restore. */
+ * базе — закрыта, editCloseSeen и restore. */
 var editScrollY = null;
 var kbEditOpen = false;
+var editCloseSeen = false;
 var vvBaseH = 0;
 
 /* Телеметрия позиции (v270, ВРЕМЕННАЯ — для разбора бага «позиция при
  * закрытии клавиатуры», выпилить по команде): кольцо в localStorage —
  * события вьюпорта, что запомнили, что вернули. Сбрасывается при каждом
  * фокусе на строке (одна правка = один журнал); строку «Позиция:»
- * печатает diagText. Как читать: `v:h/base:k:e` — событие вьюпорта
- * (высота/база/флаг клавиатуры/есть ли позиция), `open`/`close` —
+ * печатает diagText. Как читать: `v:h/base:k:e/vo` — событие вьюпорта
+ * (высота/база/флаг клавиатуры/есть ли позиция/сдвиг visualViewport,
+ * v271 — ловит прокрутку не через pageYOffset), `open`/`close` —
  * смена флага, `t:`/`c:` — запись позиции (скролл/добор), `s:` — скролл
- * БЕЗ записи (при закрытой клавиатуре — чужой откат, `/k0`), `rN:to->cur`
+ * БЕЗ записи (после close или не по строке, `/k0`), `rN:to->cur`
  * — заход N возврата (целевая → фактическая после scrollTo). */
 var EP_KEY = 'external-brain-editpos-v1';
 var epLastScroll = -1;
@@ -993,18 +1004,19 @@ function restoreEditScroll() {
   setTimeout(attempt, 700);
 }
 
-/* Обновляем позицию только пока клавиатура открыта (kbEditOpen) —
- * иначе откат браузера при закрытии перётёр бы запомненное значение
- * ещё до restore. Скроллы при закрытой клавиатуре пишем в журнал, но
- * НЕ запоминаем — по ним видно, кто и когда увёл страницу. fromTimer —
- * добор settled-позиции после открытия (скролл-слушатель передаёт false). */
+/* Записываем позицию с focusin и до закрытия клавиатуры (v271) — так
+ * ловится scroll-into-view при открытии (до установки kbEditOpen) и
+ * любой скролл во время правки. После close (editCloseSeen) скролл-слушатель
+ * пишет в журнал, но НЕ запоминает — откат браузера не перёртывает
+ * значение, пока идёт restore. fromTimer — добор settled-позиции после
+ * открытия (скролл-слушатель передаёт false). */
 function trackEditScroll(fromTimer) {
   try {
     if (editScrollY == null) return;
     var y = window.pageYOffset || 0;
     var ae = document.activeElement;
     var isT = !!(ae && ae.classList && ae.classList.contains('tinput'));
-    if (kbEditOpen && isT) {
+    if (!editCloseSeen && isT) {
       if (y !== editScrollY) {
         editScrollY = y;
         epLog((fromTimer ? 'c:' : 't:') + y);
@@ -1026,11 +1038,12 @@ function onVvResizeEdit() {
      * клавиатуре текущая высота её не меньше, при открытой — не растёт. */
     if (h > vvBaseH) vvBaseH = h;
     epLog('v:' + h + '/' + vvBaseH + ':' + (kbEditOpen ? 1 : 0) +
-      ':' + (editScrollY == null ? 0 : 1));
+      ':' + (editScrollY == null ? 0 : 1) + '/' + (vv.offsetTop || 0));
     if (editScrollY == null || !(vvBaseH > 0)) return;
     if (h < vvBaseH - 80) {
       if (!kbEditOpen) {
         kbEditOpen = true;
+        editCloseSeen = false;
         epLog('open');
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
@@ -1038,6 +1051,7 @@ function onVvResizeEdit() {
       }
     } else if (kbEditOpen) {
       kbEditOpen = false;
+      editCloseSeen = true;
       epLog('close to=' + editScrollY);
       restoreEditScroll();
     }
@@ -1142,11 +1156,13 @@ function init(ctx) {
           if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
           if (t.classList && t.classList.contains('tinput')) {
             editScrollY = window.pageYOffset || 0;
+            editCloseSeen = false;
             /* Телеметрия (v270): одна правка = один журнал —
              * кольцо сбрасываем при каждом фокусе на строке. */
             try { localStorage.removeItem(EP_KEY); } catch (x) {}
             epLastScroll = -1;
-            epLog('f:' + (window.pageYOffset || 0));
+            epLog('f:' + (window.pageYOffset || 0) + '/' +
+              ((window.visualViewport && window.visualViewport.offsetTop) || 0));
             /* База закрытого вьюпорта: при уже открытой клавиатуре
              * (переключение полей) текущая высота меньше — не трогаем. */
             var evv = window.visualViewport;

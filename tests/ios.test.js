@@ -1362,12 +1362,15 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(rendSrc.includes('setTimeout(attempt, 150)') &&
       rendSrc.includes('setTimeout(attempt, 400)') &&
       rendSrc.includes('setTimeout(attempt, 700)'), 'возврат без повторных заходов');
-    /* Позицию обновляем только при открытой клавиатуре; скролл-слушатель
-     * передаёт явный false (Event пришёл бы truthy и попал бы в ветку
-     * добра). */
-    assert.ok(rendSrc.includes('kbEditOpen &&') &&
+    /* Запись позиции — с focusin до закрытия (v271 снял гейт kbEditOpen:
+     * scroll-into-view при открытии клавиатуры приходит ДО resize,
+     * ставящего флаг, и старый гейт его пропускал); после close запись
+     * гасит editCloseSeen — откат браузера не перёртывает значение до
+     * restore. Слушатель передаёт явный false (Event пришёл бы truthy и
+     * попал бы в ветку добра). */
+    assert.ok(rendSrc.includes('!editCloseSeen && isT') &&
       rendSrc.includes('trackEditScroll(false)'),
-      'нет отсева прокрутки при закрытой клавиатуре / флаг слушателя');
+      'запись позиции под гейтом / нет флага слушателя');
     /* Чужое поле ввода (поиск/план/модалка) обнуляет позицию. */
     assert.ok(rendSrc.includes('editScrollY = null'), 'позиция не сбрасывается у чужого поля');
   });
@@ -1378,7 +1381,7 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(diagSrc.includes('external-brain-editpos-v1') &&
       diagSrc.includes('Позиция: '), 'диагностика не читает кольцо');
     /* Одна правка = один журнал: кольцо сбрасывается при фокусе на строке. */
-    assert.ok(/contains\('tinput'\)[\s\S]{0,240}removeItem\(EP_KEY\)/.test(rendSrc),
+    assert.ok(/contains\('tinput'\)[\s\S]{0,320}removeItem\(EP_KEY\)/.test(rendSrc),
       'кольцо не сбрасывается при фокусе на строке');
     /* Хуки: события вьюпорта, открытие/закрытие клавиатуры, запись
      * позиции, скролл без записи, заходы возврата. */
@@ -1389,6 +1392,30 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(rendSrc.includes("'c:' : 't:'"), 'нет лога записи позиции');
     assert.ok(rendSrc.includes("epLog('s:'"), 'нет лога скролла без записи');
     assert.ok(rendSrc.includes("epLog('r'"), 'нет лога заходов возврата');
+  });
+  it('v271: запись позиции без гейта kbEditOpen — scroll-into-view ловится', () => {
+    /* Суть фикса: гейт «только пока kbEditOpen» (v269) пропускал
+     * scroll-into-view при открытии клавиатуры (приходит до resize,
+     * ставящего флаг) — editScrollY оставался позицией до правок,
+     * close to=0 и restore уводил задачу назад. */
+    assert.ok(rendSrc.includes('!editCloseSeen && isT'),
+      'запись всё ещё под старым гейтом');
+    assert.ok(!/if \(kbEditOpen && isT\)/.test(rendSrc),
+      'остался гейт kbEditOpen в trackEditScroll');
+    /* Окно отката браузера после close закрыто флагом: ставится ДО
+     * restore, сбрасывается при focusin на строку и при переоткрытии. */
+    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,120}editCloseSeen = true[\s\S]{0,80}restoreEditScroll\(\)/.test(rendSrc),
+      'close не гасит запись до restore');
+    assert.ok(/contains\('tinput'\)[\s\S]{0,120}editCloseSeen = false/.test(rendSrc),
+      'focusin на строку не сбрасывает editCloseSeen');
+    assert.ok(/epLog\('open'\)/.test(rendSrc) &&
+      /kbEditOpen = true;\s*\n\s*editCloseSeen = false/.test(rendSrc),
+      'переоткрытие клавиатуры не разрешает запись');
+    /* Телеметрия: vv.offsetTop в событиях вьюпорта и фокуса — на случай,
+     * если прокрутка идёт visual viewport'ом, а не pageYOffset. */
+    assert.ok(/\+ '\/' \+ \(vv\.offsetTop \|\| 0\)\)/.test(rendSrc) &&
+      rendSrc.includes('visualViewport.offsetTop) || 0)'),
+      'нет vv.offsetTop в телеметрии');
   });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
@@ -1434,9 +1461,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v270 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v270'/.test(appSrc), 'APP_VERSION не v270');
-    assert.ok(/CACHE\s*=\s*'extbrain-v270'/.test(swSrc), 'CACHE не extbrain-v270');
+  it('APP_VERSION и CACHE — v271 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v271'/.test(appSrc), 'APP_VERSION не v271');
+    assert.ok(/CACHE\s*=\s*'extbrain-v271'/.test(swSrc), 'CACHE не extbrain-v271');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
