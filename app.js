@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v273';
+  var APP_VERSION = 'v274';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1881,6 +1881,11 @@
     renderStatus();
     var f = el('planInput');
     if (f && f.focus) { try { f.focus(); } catch (x) {} }
+    /* v274: новый план — в центр экрана с зелёной обводкой на 3 секунды,
+     * как памятная дата (v264): глазами видно, что план создался.
+     * В самом конце — после очистки формы (autosize меняет высоту) и
+     * фокуса (иначе scroll-into-view перекатает скролл уже после центровки). */
+    if (made && window.EBSearch) window.EBSearch.flashHit(made.id, 'plan');
   }
 
   /* Бейдж дня недели в поле даты (v221): пилюля справа внутри поля

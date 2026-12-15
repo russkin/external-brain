@@ -1478,9 +1478,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v273 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v273'/.test(appSrc), 'APP_VERSION не v273');
-    assert.ok(/CACHE\s*=\s*'extbrain-v273'/.test(swSrc), 'CACHE не extbrain-v273');
+  it('APP_VERSION и CACHE — v274 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v274'/.test(appSrc), 'APP_VERSION не v274');
+    assert.ok(/CACHE\s*=\s*'extbrain-v274'/.test(swSrc), 'CACHE не extbrain-v274');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2185,6 +2185,21 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     var cBlock = appSrc.slice(iC, appSrc.indexOf('function planDateMaskInput', iC));
     assert.ok(/ti\.value = '';\s*autosize\(ti\)/.test(cBlock),
       'после создания высота поля плана не вернулась к однострочной');
+  });
+  it('v274: новый план вспыхивает обводкой и центрируется (как памятная дата v264)', () => {
+    var iC = appSrc.indexOf('function createPlanFromForm');
+    var cBlock = appSrc.slice(iC, appSrc.indexOf('function planDateMaskInput', iC));
+    assert.ok(/flashHit\(made\.id, 'plan'\)/.test(cBlock),
+      'после создания нет flashHit(made.id, \'plan\')');
+    /* Только при успехе: ранний выход при !made вспышку не достигает. */
+    var iFail = cBlock.indexOf('if (!made)');
+    var iFlash = cBlock.search(/flashHit\(made\.id/);
+    assert.ok(iFail !== -1 && iFlash > iFail, 'вспышка стоит до проверки !made (или её нет)');
+    /* В самом конце — после очистки формы (autosize) и фокуса: иначе
+     * их скролл-действия перекатают центровку, сделанную раньше. */
+    assert.ok(iFlash > cBlock.indexOf("ti.value = ''") &&
+      iFlash > cBlock.indexOf('f.focus()'),
+      'вспышка до очистки формы/фокуса — центровку перекатает');
   });
   it('рамка ошибки формы плана — на незаполненном поле (v199)', () => {
     assert.ok(/titleMissing/.test(appSrc), 'выбор виновного поля не по пустому названию');
