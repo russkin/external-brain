@@ -1796,8 +1796,9 @@ function memRowText(rec, nowMs) {
 /* Шаблон дочки (FR-111) по выбранному источнику: рождение —
  * «Поздравить с днём рождения …», смерть — «Упомянуть …». Опускаем
  * аккуратно: нет relation/middleName — без них; нет года у источника —
- * без скобочной части; нет дат или пустое «relation+ФИО» — '' (дочку не
- * создаём, как planChildTitle у битой даты). */
+ * скобки с одной датой, без лет (v273); нет дат или пустое
+ * «relation+ФИО» — '' (дочку не создаём, как planChildTitle у битой
+ * даты). */
 function memChildTitle(rec, nowMs) {
   if (!rec || rec.deleted) return '';
   var p = memDateParts(rec);
@@ -1815,13 +1816,18 @@ function memChildTitle(rec, nowMs) {
     if (a != null) tail = p.d + ' ' + memMonthGen(p.m) + ' - исполняется ' +
       a + ' лет с ' + p.y + ' года';
   }
-  return normTitle(tail ? verb + base + ' (' + tail + ')' : verb + base);
+  /* Без года (только ММ.ДД) — скобки с одной датой (v273). */
+  if (!tail) {
+    var mon = memMonthGen(p.m);
+    tail = mon ? p.d + ' ' + mon : String(p.d);
+  }
+  return normTitle(verb + base + ' (' + tail + ')');
 }
 
 /* Дочка напоминания (FR-111): только при giftOn; источник — дата смерти,
  * если заполнены death-поля («Подготовиться к дате упоминания» — окно
  * к годовщине смерти, v265), иначе день рождения («Выбрать подарок»);
- * без года у источника — без скобочной части. */
+ * без года у источника — скобки с одной датой, без лет (v273). */
 function giftChildTitle(rec, nowMs) {
   if (!rec || rec.deleted || !rec.giftOn) return '';
   var death = !!(normPlanDate(rec.deathDate) || normMonthDay(rec.deathDay));
@@ -1839,9 +1845,15 @@ function giftChildTitle(rec, nowMs) {
     if (a != null) tail = 'день рождения ' + p.d + ' ' + memMonthGen(p.m) +
       ' - исполняется ' + a + ' лет';
   }
+  /* Без года (только ММ.ДД) — скобки с одной датой (v273). */
+  if (!tail) {
+    var mon = memMonthGen(p.m);
+    var dm = mon ? p.d + ' ' + mon : String(p.d);
+    tail = death ? dm : 'день рождения ' + dm;
+  }
   var head = death ? 'Подготовиться к дате упоминания: '
     : 'Выбрать подарок для ';
-  return normTitle(tail ? head + base + ' (' + tail + ')' : head + base);
+  return normTitle(head + base + ' (' + tail + ')');
 }
 
 /* Детект главного срабатывания (чистый: без гейта и мутирования — сам

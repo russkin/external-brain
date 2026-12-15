@@ -2351,8 +2351,12 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       'Поздравить с днём рождения Иванов Иван ' +
       '(25 декабря - исполняется 67 лет с 1959 года)', 'без relation и отчества');
     assert.equal(L.memChildTitle(mem({ birthDate: '', middleName: '', relation: '',
-      deathDate: '', deathDay: '12.25' }), NOW), 'Упомянуть Иванов Иван',
-      'без года — без скобочной части');
+      deathDate: '', deathDay: '12.25' }), NOW), 'Упомянуть Иванов Иван (25 декабря)',
+      'deathDay без года — скобки с датой (v273)');
+    assert.equal(L.memChildTitle(mem({ birthDate: '', birthDay: '12.25',
+      deathDate: '', deathDay: '', relation: '', middleName: '' }), NOW),
+      'Поздравить с днём рождения Иванов Иван (25 декабря)',
+      'birthDay без года — скобки с датой (v273)');
     assert.equal(L.memChildTitle(mem({ birthDate: '', birthDay: '',
       deathDate: '', deathDay: '' }), NOW), '', 'дат нет — дочки нет');
     assert.equal(L.memChildTitle(mem({ lastName: '', firstName: '',
@@ -2361,12 +2365,13 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.equal(L.memChildTitle(mem({ deleted: true }), NOW), '', 'могила — пусто');
   });
 
-  it('giftChildTitle: шаблон подарка без года — без скобок', () => {
+  it('giftChildTitle: подарок без года — скобки с датой (v273)', () => {
     assert.equal(L.giftChildTitle(mem({ relation: 'дедушке', giftOn: true }), NOW),
       'Выбрать подарок для дедушке Иванов Иван Иванович ' +
       '(день рождения 25 декабря - исполняется 67 лет)');
     assert.equal(L.giftChildTitle(mem({ giftOn: true, birthDate: '', birthDay: '12.25' }),
-      NOW), 'Выбрать подарок для Иванов Иван Иванович', 'без года — без скобок');
+      NOW), 'Выбрать подарок для Иванов Иван Иванович (день рождения 25 декабря)',
+      'birthDay без года — скобки с датой');
     assert.equal(L.giftChildTitle(mem({ giftOn: true, birthDate: '' }), NOW), '',
       'дня рождения нет — дочки нет');
     assert.equal(L.giftChildTitle(mem({ giftOn: false }), NOW), '',
@@ -2377,8 +2382,8 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
       '(1 января - 7 лет назад с 2020 года)', 'deathDate — подготовка к упоминанию');
     assert.equal(L.giftChildTitle(mem({ giftOn: true, deathDate: '',
       deathDay: '01.01' }), NOW),
-      'Подготовиться к дате упоминания: Иванов Иван Иванович',
-      'deathDay без года — без скобок');
+      'Подготовиться к дате упоминания: Иванов Иван Иванович (1 января)',
+      'deathDay без года — скобки с датой');
   });
 
   it('memGiftDue: окно giftDays от дня рождения или даты смерти (v265)', () => {
