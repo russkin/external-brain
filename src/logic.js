@@ -1068,11 +1068,18 @@ function planDueTasks(tasks, settings, nowMs) {
  * без «до». Название режется до 460 ДО суффикса (см. createPlan):
  * normTitle обрезает на 500, дата обязана целой. Битая дата или пустое
  * название → '' (дочку не создаём). */
-function planChildTitle(title, planDate) {
+function planChildTitle(title, planDate, repeatText, nextDate) {
   var pd = normPlanDate(planDate);
-  var base = String(title == null ? '' : title).trim().slice(0, 460);
-  if (!base || !pd) return '';
-  return normTitle(base + ' (' + pd + ')');
+  var raw = String(title == null ? '' : title).trim();
+  if (!raw || !pd) return '';
+  var suffix = pd;
+  var nt = normPlanDate(nextDate);
+  var rt = String(repeatText == null ? '' : repeatText).trim();
+  if (rt && nt) suffix += ', ' + rt + ', ' + nt;
+  var lim = 500 - (' (' + suffix + ')').length;
+  if (lim > 460) lim = 460;
+  if (lim < 1) lim = 1;
+  return normTitle(raw.slice(0, lim) + ' (' + suffix + ')');
 }
 
 /* Отступ дочки под целевой: +1, потолок 8 (цель на 8 — дочка рядом с
@@ -1927,7 +1934,10 @@ function fireChildTitle(item, nowMs) {
       : memChildTitle(item.mem, nowMs);
   }
   if (isMemorialRec(item)) return memChildTitle(item, nowMs);
-  return planChildTitle(item.title, item.planDate);
+  var pd = normPlanDate(item.planDate);
+  var rp = getRepeat(item);
+  var np = rp && pd ? nextPlanDate(pd, rp, toInt(nowMs, Date.now())) : '';
+  return planChildTitle(item.title, pd, rp ? repeatLabel(rp) : '', np);
 }
 
 /* Огонь памятной даты (FR-111): lastFired = now — обновление, НЕ

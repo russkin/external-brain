@@ -1478,9 +1478,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v275 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v275'/.test(appSrc), 'APP_VERSION не v275');
-    assert.ok(/CACHE\s*=\s*'extbrain-v275'/.test(swSrc), 'CACHE не extbrain-v275');
+  it('APP_VERSION и CACHE — v276 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v276'/.test(appSrc), 'APP_VERSION не v276');
+    assert.ok(/CACHE\s*=\s*'extbrain-v276'/.test(swSrc), 'CACHE не extbrain-v276');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2209,6 +2209,18 @@ describe('планирование ФАЗА 1: страница плана (FR-9
       'нет повторной центровки после закрытия клавиатуры');
     assert.ok(cBlock.includes('flashId() === made.id'),
       'повторная центровка не проверяет, что вспышка ещё наша');
+  });
+  it('v276: дочка повторяемого плана несёт период и следующую дату', () => {
+    var iF = logicSrc.indexOf('function fireChildTitle');
+    var fBlock = logicSrc.slice(iF, logicSrc.indexOf('function fireMemorial', iF));
+    assert.ok(/getRepeat\(item\)/.test(fBlock), 'повтор плана не читается в диспетчере');
+    assert.ok(/nextPlanDate\(pd, rp, toInt\(nowMs, Date\.now\(\)\)\)/.test(fBlock),
+      'следующая дата не считается в диспетчере');
+    assert.ok(/repeatLabel\(rp\)/.test(fBlock), 'период повтора не передаётся в заголовок');
+    var iP = logicSrc.indexOf('function planChildTitle');
+    var pBlock = logicSrc.slice(iP, logicSrc.indexOf('function planDateKey', iP));
+    assert.ok(/suffix \+= ', ' \+ rt \+ ', ' \+ nt/.test(pBlock),
+      'в скобках нет пары «период, следующая дата»');
   });
   it('рамка ошибки формы плана — на незаполненном поле (v199)', () => {
     assert.ok(/titleMissing/.test(appSrc), 'выбор виновного поля не по пустому названию');

@@ -1445,6 +1445,22 @@ describe('планирование ФАЗА 2: дочка — заголовок
     assert.ok(child.length <= 500, 'в лимит normTitle');
     assert.ok(child.endsWith('(16.10.2026)'), 'дата в конце');
   });
+  it('planChildTitle: повтор — в скобках дата сработки, период и следующая дата', () => {
+    assert.equal(L.planChildTitle('Купить масло', '01.12.2026', 'кажд. д.', '02.12.2026'),
+      'Купить масло (01.12.2026, кажд. д., 02.12.2026)');
+    assert.equal(L.planChildTitle('Купить масло', '01.12.2026', 'кажд. д.', ''),
+      'Купить масло (01.12.2026)', 'без следующей даты — только дата');
+    assert.equal(L.planChildTitle('Купить масло', '01.12.2026', '', '02.12.2026'),
+      'Купить масло (01.12.2026)', 'без периода — только дата');
+  });
+  it('planChildTitle: длинное название уступает место хвосту повтора', () => {
+    const long = 'х'.repeat(600);
+    const child = L.planChildTitle(long, '01.12.2026', 'кажд. д.', '02.12.2026');
+    assert.ok(child.length <= 500, 'в лимит normTitle');
+    assert.ok(child.endsWith(' (01.12.2026, кажд. д., 02.12.2026)'),
+      'хвост повтора целиком');
+    assert.ok(child.startsWith('х'.repeat(450)), 'название сохранено');
+  });
   it('planChildIndent: под целевой на 1, потолок 8, мусор → 1', () => {
     assert.equal(L.planChildIndent(0), 1);
     assert.equal(L.planChildIndent(7), 8);
@@ -2471,6 +2487,14 @@ describe('памятные даты: расчёты и тексты (FR-108…FR
     assert.equal(L.fireChildTitle({ title: 'Купить масло', planDate: '16.10.2026' }),
       'Купить масло (16.10.2026)', 'план — planChildTitle');
     assert.equal(L.fireChildTitle({ title: 'X', planDate: '' }), '', 'битый план — пусто');
+    assert.equal(L.fireChildTitle({ title: 'Купить масло', planDate: '01.12.2026',
+      repeatEvery: 1, repeatUnit: 'day' }, localMs(2026, 12, 1)),
+      'Купить масло (01.12.2026, кажд. д., 02.12.2026)',
+      'повторяемый план — период и следующая дата');
+    assert.equal(L.fireChildTitle({ title: 'Купить масло', planDate: '31.01.2026',
+      repeatEvery: 1, repeatUnit: 'month', repeatDay: 31 }, localMs(2026, 1, 31)),
+      'Купить масло (31.01.2026, кажд. мес., 28.02.2026)',
+      'повтор на 31-е — следующая дата поджимается к короткому месяцу');
     const r = mem({ relation: '', middleName: '', giftOn: true });
     assert.ok(L.fireChildTitle({ mem: r, event: 'birth' }, NOW)
       .startsWith('Поздравить с днём рождения '), 'event birth → memChildTitle');
