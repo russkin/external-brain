@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v274';
+  var APP_VERSION = 'v275';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1879,13 +1879,26 @@
      * накапливался молча (следующий план — без повтора, как раньше). */
     if (formRepeatCtl) formRepeatCtl.set(null);
     renderStatus();
-    var f = el('planInput');
-    if (f && f.focus) { try { f.focus(); } catch (x) {} }
-    /* v274: новый план — в центр экрана с зелёной обводкой на 3 секунды,
-     * как памятная дата (v264): глазами видно, что план создался.
-     * В самом конце — после очистки формы (autosize меняет высоту) и
-     * фокуса (иначе scroll-into-view перекатает скролл уже после центровки). */
-    if (made && window.EBSearch) window.EBSearch.flashHit(made.id, 'plan');
+    /* Вариант А (v275): при успешном создании клавиатура закрывается —
+     * как в памятных датах: без фокуса поздний scroll-into-view браузера
+     * не откатывает центровку, и клавиатура не прячет строку под собой.
+     * Ошибка (!made) blur не делает — курсор в поле правки остаётся. */
+    try {
+      var ae = document.activeElement;
+      if (ae && ae.blur) ae.blur();
+    } catch (x) {}
+    if (made && window.EBSearch) {
+      window.EBSearch.flashHit(made.id, 'plan');
+      /* Клавиатура закрывается с анимацией (сотни мс): первый заход центрирует
+       * по ещё сжатому вьюпорту, повтор — по уже полному экрану. */
+      setTimeout(function () {
+        try {
+          if (window.EBSearch && window.EBSearch.flashId() === made.id) {
+            window.EBSearch.flashHit(made.id, 'plan');
+          }
+        } catch (x) {}
+      }, 400);
+    }
   }
 
   /* Бейдж дня недели в поле даты (v221): пилюля справа внутри поля

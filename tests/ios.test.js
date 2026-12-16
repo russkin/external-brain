@@ -1478,9 +1478,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v274 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v274'/.test(appSrc), 'APP_VERSION не v274');
-    assert.ok(/CACHE\s*=\s*'extbrain-v274'/.test(swSrc), 'CACHE не extbrain-v274');
+  it('APP_VERSION и CACHE — v275 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v275'/.test(appSrc), 'APP_VERSION не v275');
+    assert.ok(/CACHE\s*=\s*'extbrain-v275'/.test(swSrc), 'CACHE не extbrain-v275');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2186,7 +2186,7 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     assert.ok(/ti\.value = '';\s*autosize\(ti\)/.test(cBlock),
       'после создания высота поля плана не вернулась к однострочной');
   });
-  it('v274: новый план вспыхивает обводкой и центрируется (как памятная дата v264)', () => {
+  it('v275: план — клавиатура закрывается (blur), вспышка после очистки формы и повторная центровка', () => {
     var iC = appSrc.indexOf('function createPlanFromForm');
     var cBlock = appSrc.slice(iC, appSrc.indexOf('function planDateMaskInput', iC));
     assert.ok(/flashHit\(made\.id, 'plan'\)/.test(cBlock),
@@ -2195,11 +2195,20 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     var iFail = cBlock.indexOf('if (!made)');
     var iFlash = cBlock.search(/flashHit\(made\.id/);
     assert.ok(iFail !== -1 && iFlash > iFail, 'вспышка стоит до проверки !made (или её нет)');
-    /* В самом конце — после очистки формы (autosize) и фокуса: иначе
-     * их скролл-действия перекатают центровку, сделанную раньше. */
-    assert.ok(iFlash > cBlock.indexOf("ti.value = ''") &&
-      iFlash > cBlock.indexOf('f.focus()'),
-      'вспышка до очистки формы/фокуса — центровку перекатает');
+    /* Вариант А: перед вспышкой клавиатура закрывается (blur), фокус в поле
+     * НЕ возвращается — поздний scroll-into-view не откатывает центровку. */
+    var iBlur = cBlock.indexOf('.blur()');
+    assert.ok(iBlur > iFail && iFlash > iBlur, 'blur нет или стоит после вспышки');
+    assert.ok(iBlur > cBlock.indexOf("ti.value = ''"),
+      'blur/вспышка до очистки формы — autosize меняет высоту после центровки');
+    assert.ok(!cBlock.includes('f.focus()'),
+      'фокус возвращается в поле — клавиатура останется открытой');
+    /* Повторная центровка после анимации закрытия клавиатуры (вьюпорт
+     * растёт — первый заход центрировал по сжатому экрану). */
+    assert.ok(/setTimeout\(function \(\) \{[\s\S]{0,240}flashHit\(made\.id, 'plan'\)/.test(cBlock),
+      'нет повторной центровки после закрытия клавиатуры');
+    assert.ok(cBlock.includes('flashId() === made.id'),
+      'повторная центровка не проверяет, что вспышка ещё наша');
   });
   it('рамка ошибки формы плана — на незаполненном поле (v199)', () => {
     assert.ok(/titleMissing/.test(appSrc), 'выбор виновного поля не по пустому названию');
