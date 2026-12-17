@@ -1130,6 +1130,46 @@ describe('логика вызывается с state.tasks', () => {
       pBody.indexOf('askConfirm(', pBody.indexOf('askConfirm(') + 1) !== -1,
       'нет двойного предупреждения');
   });
+  it('v279: полное удаление могил — кнопка, синк-осознанная очистка', () => {
+    assert.ok(html.includes('id="purgeAllBtn"') &&
+      html.includes('Удалить удалённые из файла'),
+      'нет кнопки полного удаления могил в подменю «Очистка»');
+    assert.ok(appSrc.includes("on('purgeAllBtn', 'click', function () { askPurgeAllTombs(); })"),
+      'кнопка полного удаления не подписана');
+    assert.ok(appSrc.includes('function askPurgeAllTombs') &&
+      appSrc.includes('window.EBSync.purgeAllTombstones(state)') &&
+      appSrc.includes('L.dropTombstones(state.tasks)'),
+      'нет синк-осознанного обработчика полного удаления');
+    var iP = appSrc.indexOf('function askPurgeAllTombs');
+    var body = appSrc.slice(iP, iP + 2200);
+    assert.ok(body.includes('ЕДИНСТВЕННОЕ') &&
+      body.includes('askConfirm('),
+      'нет предупреждения про одно синхронизирующееся устройство');
+    assert.ok(body.indexOf('if (!hasToken)') !== -1 &&
+      body.indexOf('mutate(function ()') !== -1,
+      'без токена локальная чистка не идёт через mutate');
+    assert.ok(body.includes('Удалённых записей нет — чистить нечего'),
+      'нет честного «нечего чистить»');
+    assert.ok(syncSrc.includes('function purgeAllTombstones') &&
+      syncSrc.includes('L.dropTombstones(') &&
+      syncSrc.includes('purgeAllTombstones: purgeAllTombstones'),
+      'sync.js без purgeAllTombstones');
+    assert.ok(logicSrc.includes('function dropTombstones') &&
+      logicSrc.includes('dropTombstones: dropTombstones'),
+      'logic.js без dropTombstones');
+  });
+  it('v279: диагностика — список файлов localStorage с размерами', () => {
+    assert.ok(diagSrc.includes('function storageUsage') &&
+      diagSrc.includes('items.push({ k: k, bytes: b })') &&
+      /items\.sort\(function \(a, b\)[\s\S]{0,200}b\.bytes - a\.bytes/.test(diagSrc),
+      'storageUsage не собирает и не сортирует файлы по размеру');
+    assert.ok(diagSrc.includes('function shortLsKey') &&
+      diagSrc.includes("replace(/^external-brain-/, '')") &&
+      diagSrc.includes('function fmtBytes'),
+      'нет коротких имён/формата размеров файлов');
+    assert.ok(diagSrc.includes("lines.push('Файлы: ' + fparts.join("),
+      'диагностика не печатает список файлов');
+  });
   it('меню не вылезает за маленький экран', () => {
     assert.ok(/#gearMenu\.open(?:,\s*#memorialMenu\.open)?\s*\{[^}]*max-height:\s*calc\(100vh - 70px\)[^}]*overflow-y:\s*auto/.test(html),
       'меню без потолка высоты и прокрутки');
@@ -1478,9 +1518,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v278 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v278'/.test(appSrc), 'APP_VERSION не v278');
-    assert.ok(/CACHE\s*=\s*'extbrain-v278'/.test(swSrc), 'CACHE не extbrain-v278');
+  it('APP_VERSION и CACHE — v279 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v279'/.test(appSrc), 'APP_VERSION не v279');
+    assert.ok(/CACHE\s*=\s*'extbrain-v279'/.test(swSrc), 'CACHE не extbrain-v279');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -2601,8 +2641,11 @@ describe('T-ANNIV-01: memorials в состоянии и синке (FR-107)', (
   it('история: слепок {tasks, memorials}, старый массив принимается', () => {
     assert.ok(historySrc.includes('memorials: Array.isArray(state.memorials)'),
       'snapTasks не несёт memorials');
-    assert.ok(historySrc.includes("memorials: memsJson") || historySrc.includes("memorials: '[]'"),
-      'snapFull без строки memorials');
+    /* v279: отдельное поле memorials из snapFull убрано — оно дублировало
+     * массив внутри tasks; старые слепки читаются запасной веткой. */
+    assert.ok(!historySrc.includes('memorials: memsJson') &&
+      historySrc.includes('typeof s.memorials'),
+      'snapFull всё ещё дублирует memorials или убрана старая ветка чтения');
     /* applySnapshotInner: объект-слепок и старый массив (FR-107/D4). */
     assert.ok(historySrc.includes('Array.isArray(parsed)'),
       'applySnapshot не принимает старый слепок-массив');

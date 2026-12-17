@@ -957,6 +957,24 @@ describe('сжатие могил (purgeTombstones)', () => {
   });
 });
 
+describe('полное удаление могил (dropTombstones, v279)', () => {
+  it('оставляет только живые задачи, исходный массив не мутирует', () => {
+    const t = [
+      { id: 'a', title: 'Жива', status: 'todo', ts: 100, createdAt: 100, updatedAt: 100 },
+      { id: 'b', deleted: true, ts: 200, updatedAt: 200, min: true },
+      { id: 'c', title: 'Удалена', status: 'todo', ts: 300, createdAt: 300, updatedAt: 300, deleted: true },
+      { id: 'd', title: 'Тоже жива', status: 'done', ts: 100, createdAt: 400, updatedAt: 100 }
+    ];
+    const out = L.dropTombstones(t);
+    assert.deepEqual(out.map((x) => x.id), ['a', 'd']);
+    assert.equal(t.length, 4, 'исходный массив изменён');
+    assert.equal('dropTombstones' in L, true, 'dropTombstones не экспортирован');
+    assert.equal(L.dropTombstones(null).length, 0);
+    assert.equal(L.dropTombstones([]).length, 0);
+    assert.equal(L.dropTombstones([null, { deleted: true, ts: 1 }, { id: 'x' }]).length, 1);
+  });
+});
+
 describe('срок токена (tokenExp)', () => {
   const DAY = 86400000;
   const NOW = Date.UTC(2026, 9, 12, 12, 0, 0);

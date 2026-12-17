@@ -519,3 +519,181 @@ describe('memorials в синке (FR-107)', () => {
     assert.ok(!local.tasks.some((t) => t.id === 'm1'));
   });
 });
+
+describe('purgeAllTombstones: полное удаление могил (v279)', () => {
+  function tomb(id, ts) {
+    return { id, deleted: true, ts, updatedAt: ts, min: true };
+  }
+  function mem(id, patch) {
+    return Object.assign({
+      id: id, short: '', lastName: 'Иванов', firstName: 'Иван',
+      middleName: '', birthDate: '', birthDay: '', relation: '',
+      deathDate: '', deathDay: '', giftOn: false, lastFired: 0,
+      createdAt: 100, updatedAt: 100, ts: 100, deleted: false
+    }, patch || {});
+  }
+  function stateWithMems(tasks, mems, t) {
+    const s = stateWith(tasks, t);
+    s.memorials = mems;
+    return s;
+  }
+  function localWithTomb(ts) {
+    const tasks = demoTasks(100);
+    tasks.push(tomb('x', ts || 200));
+    return stateWith(L.normalizeTasks(tasks), 300);
+  }
+  function putOk(sha) {
+    return { status: 201, ok: true, json: async () => ({ content: { sha: sha || 'NEW' } }) };
+  }
+
+  it('без токена — no-token, сеть не трогаем', async () => {
+    const fetch = stubFetch(() => { throw new Error('must not fetch'); });
+    const api = factory(L, fetch);
+    const s = localWithTomb(200);
+    s.settings.token = '';
+    const res = await api.purgeAllTombstones(s);
+    assert.equal(res.status, 'no-token');
+    assert.equal(fetch.calls.length, 0);
+  });
+
+  it('файл уже с могилой — один PUT без могил, локально чисто', async () => {
+    const local = localWithTomb(200);
+    const remote = { tasks: JSON.parse(JSON.stringify(local.tasks)), updatedAt: 300 };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return putOk();
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'purged');
+    assert.equal(res.removed, 1);
+    assert.deepEqual(local.tasks.map((t) => t.id), ['a'], 'локальные могилы не удалены');
+    assert.equal(fetch.calls.length, 2, 'GET + один PUT');
+    const put = decodePut(fetch.calls[1]);
+    assert.equal(put.payload.sha, 'AAA', 'PUT не по sha файла');
+    assert.equal(put.state.tasks.length, 1, 'в файл ушла могила');
+    assert.ok(!put.state.tasks.some((t) => t.deleted), 'в файле осталась могила');
+  });
+
+  it('в файле могилы ещё нет — сначала PUT с могилой, потом без', async () => {
+    const local = localWithTomb(200);
+    const remote = { tasks: demoTasks(100), updatedAt: 100 };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return putOk('S1');
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'purged');
+    assert.equal(res.removed, 1);
+    assert.equal(fetch.calls.length, 3, 'GET + 2 PUT');
+    const p1 = decodePut(fetch.calls[1]);
+    assert.equal(p1.state.tasks.length, 2, 'первый PUT без могилы (воскрешение удалённого)');
+    assert.ok(p1.state.tasks.some((t) => t.deleted && t.id === 'x'), 'первый PUT не уехал с могилой');
+    const p2 = decodePut(fetch.calls[2]);
+    assert.equal(p2.payload.sha, 'S1', 'второй PUT не по свежему sha');
+    assert.equal(p2.state.tasks.length, 1, 'второй PUT с могилой');
+    assert.equal(local.tasks.length, 1);
+  });
+
+  it('404: файла нет — просто чистим локально, без PUT', async () => {
+    const fetch = stubFetch(async () => ({ status: 404, ok: false, json: async () => ({}) }));
+    const api = factory(L, fetch);
+    const local = localWithTomb(200);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'purged');
+    assert.equal(res.removed, 1);
+    assert.equal(fetch.calls.length, 1);
+    assert.deepEqual(local.tasks.map((t) => t.id), ['a']);
+  });
+
+  it('живые задачи файла не теряются (union), могил в итоге нет', async () => {
+    const local = localWithTomb(200);
+    const remoteTasks = demoTasks(100);
+    L.createTask(remoteTasks, 'Из файла', 150, { id: 'b' });
+    const remote = { tasks: L.normalizeTasks(remoteTasks), updatedAt: 150 };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return putOk('S2');
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'purged');
+    const ids = local.tasks.map((t) => t.id).sort();
+    assert.deepEqual(ids, ['a', 'b'], 'живая задача из файла потеряна');
+    const last = decodePut(fetch.calls[fetch.calls.length - 1]).state;
+    assert.deepEqual(last.tasks.map((t) => t.id).sort(), ['a', 'b']);
+    assert.ok(!last.tasks.some((t) => t.deleted));
+  });
+
+  it('in-sync: могил нигде нет — без PUT, removed 0', async () => {
+    const remote = { tasks: demoTasks(100), updatedAt: 100 };
+    const fetch = stubFetch(async () => fileResp('AAA', remote));
+    const api = factory(L, fetch);
+    const local = stateWith(demoTasks(100), 100);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'in-sync');
+    assert.equal(res.removed, 0);
+    assert.equal(fetch.calls.length, 1);
+  });
+
+  it('409 — ретрай, затем успех', async () => {
+    const local = localWithTomb(200);
+    const remote = { tasks: JSON.parse(JSON.stringify(local.tasks)), updatedAt: 300 };
+    let puts = 0;
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') {
+        puts += 1;
+        if (puts === 1) return { status: 409, ok: false, json: async () => ({ message: 'conflict' }) };
+        return putOk('S3');
+      }
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch, { sleep: async () => {}, jitterMs: 0 });
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'purged');
+    assert.equal(puts, 2);
+    assert.equal(fetch.calls.length, 4, 'GET + PUT(409) + GET + PUT');
+    assert.deepEqual(local.tasks.map((t) => t.id), ['a']);
+  });
+
+  it('могил нет, но файл отстал (правка памятных дат) — PUT и pushed без чистки', async () => {
+    const local = stateWithMems(demoTasks(100), [mem('m1', { ts: 100 }), mem('m2', { ts: 200 })], 200);
+    const remote = { tasks: demoTasks(100), updatedAt: 100, memorials: [mem('m1', { ts: 100 })] };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 201, ok: true, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'pushed');
+    assert.equal(res.removed, 0);
+    /* PUT без content.sha → sha добирается повторным GET (фолбэк). */
+    assert.equal(fetch.calls.length, 3, 'GET + PUT + GET за sha');
+    assert.equal(local.memorials.length, 2, 'правка памятных дат потеряна');
+  });
+
+  it('ошибка PUT — error, локальные могилы остаются', async () => {
+    const local = localWithTomb(200);
+    const remote = { tasks: JSON.parse(JSON.stringify(local.tasks)), updatedAt: 300 };
+    const fetch = stubFetch(async (url, opts) => {
+      if (opts.method === 'PUT') return { status: 500, ok: false, json: async () => ({}) };
+      return fileResp('AAA', remote);
+    });
+    const api = factory(L, fetch, { sleep: async () => {} });
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'error');
+    assert.ok(/github-put 500/.test(res.error));
+    assert.equal(local.tasks.length, 2, 'могилы потеряны при ошибке PUT');
+  });
+
+  it('ошибка GET — error, локальные могилы остаются', async () => {
+    const fetch = stubFetch(async () => ({ status: 500, ok: false, json: async () => ({}) }));
+    const api = factory(L, fetch);
+    const local = localWithTomb(200);
+    const res = await api.purgeAllTombstones(local);
+    assert.equal(res.status, 'error');
+    assert.ok(/github-get 500/.test(res.error));
+    assert.equal(local.tasks.length, 2, 'могилы потеряны при ошибке');
+  });
+});

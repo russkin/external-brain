@@ -301,6 +301,19 @@ function purgeTombstones(tasks, nowMs) {
   return n;
 }
 
+/* Полное удаление могил (v279): возвращает новый массив ТОЛЬКО живых
+ * задач. Применять, когда синхронизируется ОДНО устройство: тогда
+ * воскрешать удалённое некому. При нескольких устройствах union-слив
+ * вернул бы удалённое с отставшей копии — для них сжатие (выше). */
+function dropTombstones(tasks) {
+  if (!Array.isArray(tasks)) return [];
+  var out = [];
+  for (var i = 0; i < tasks.length; i++) {
+    if (tasks[i] && !tasks[i].deleted) out.push(tasks[i]);
+  }
+  return out;
+}
+
 /* Отступ: задача с отступом входит в группу задачи сверху.
  * Уровень ограничен 0..MAX_INDENT; правило «не глубже соседа сверху +1»
  * держит UI, сюда приходит уже проверенное значение. */
@@ -2480,6 +2493,7 @@ var api = {
   fitVisibleSlots: fitVisibleSlots,
   removeTask: removeTask,
   purgeTombstones: purgeTombstones,
+  dropTombstones: dropTombstones,
   setIndent: setIndent,
   hasKids: hasKids,
   isDoneShown: isDoneShown,

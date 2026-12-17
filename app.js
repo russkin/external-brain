@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v278';
+  var APP_VERSION = 'v279';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -1271,6 +1271,59 @@
         var squeezed = mutate(function () { return L.purgeTombstones(state.tasks, Date.now()); }, 'purge');
         lastAction = 'сжато удалённых: ' + (squeezed || 0);
         renderStatus();
+      });
+    });
+  }
+
+  /* Полное удаление могил из файла и с телефона (v279): безопасно, когда
+   * синхронизируется ОДНО устройство (у дочки локальное хранилище, синка
+   * нет). С токеном — через EBSync.purgeAllTombstones: сначала могилы
+   * уезжают в файл (защита от воскрешения), затем файл и локальное
+   * состояние чистятся от них. Без токена — просто чистка локально. */
+  function askPurgeAllTombs() {
+    if (!state) return;
+    var n = 0;
+    for (var i = 0; i < state.tasks.length; i++) {
+      if (state.tasks[i] && state.tasks[i].deleted) n++;
+    }
+    if (!n) {
+      askInfo('Удалённых записей нет — чистить нечего').then(function () {});
+      return;
+    }
+    var hasToken = !!(state.settings && state.settings.token);
+    askConfirm('Удалить ' + n + ' удалённых записей из файла и с телефона? ' +
+      'Живые задачи не тронутся. Делать только если это ЕДИНСТВЕННОЕ ' +
+      'устройство, которое синхронизируется с репозиторием.').then(function (ok) {
+      if (!ok || !state) return;
+      if (!hasToken) {
+        var had = 0;
+        mutate(function () {
+          var before = state.tasks.length;
+          state.tasks = L.dropTombstones(state.tasks);
+          had = before - state.tasks.length;
+          state.updatedAt = Date.now();
+          return had;
+        }, 'purge-all');
+        lastAction = 'удалено записей: ' + had;
+        renderStatus();
+        return;
+      }
+      lastAction = 'удаляю из файла…';
+      renderStatus();
+      window.EBSync.purgeAllTombstones(state).then(function (res) {
+        if (!res || res.status === 'error' || res.status === 'no-token') {
+          lastAction = 'очистка отменена';
+          renderStatus();
+          askInfo('Не получилось удалить из файла: ' +
+            (res && res.error ? res.error : 'нет связи') +
+            '. Удалённые записи оставлены.').then(function () {});
+          return;
+        }
+        save();
+        render();
+        lastAction = 'удалено из файла: ' + (res.removed || 0);
+        renderStatus();
+        doSync(true);
       });
     });
   }
@@ -2678,6 +2731,7 @@
     });
     on('clearDone', 'click', function () { askClearDone(); });
     on('purgeBtn', 'click', function () { askPurgeTombs(); });
+    on('purgeAllBtn', 'click', function () { askPurgeAllTombs(); });
     on('restoreBtn', 'click', function () {
       if (!state) return;
       var info = window.EBStore.backupInfo ? window.EBStore.backupInfo() : null;

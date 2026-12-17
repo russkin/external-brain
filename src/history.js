@@ -138,26 +138,23 @@ function snapTasks() {
   } catch (x) { return '{"tasks":[],"memorials":[]}'; }
 }
 
-/* Полный слепок для истории: задачи + memorials (строка) + вид (карта
- * сворачивания, флаг секции). Без вида ↩ после 📁/📂 возвращал бы данные
- * под чужое сворачивание — строки прыгали как попало. */
+/* Полный слепок для истории: задачи + memorials (обе строки внутри
+ * snapTasks) + вид (карта сворачивания, флаг секции). Без вида ↩ после
+ * 📁/📂 возвращал бы данные под чужое сворачивание — строки прыгали как
+ * попало. v279: отдельное поле memorials убрано — оно дублировало массив
+ * внутри tasks и раздувало каждый шаг истории вдвое. Старые слепки с ним
+ * по-прежнему читаются в applySnapshotInner. */
 function snapFull() {
-  if (!C) return { tasks: snapTasks(), collapsed: {}, doneHidden: false, memorials: '[]' };
+  if (!C) return { tasks: snapTasks(), collapsed: {}, doneHidden: false };
   var vc = {};
   try {
     var cm = C.getCollapsed();
     for (var id in cm) if (cm[id]) vc[id] = true;
   } catch (x) {}
-  var memsJson = '[]';
-  try {
-    var st = C.getState();
-    memsJson = JSON.stringify(st && Array.isArray(st.memorials) ? st.memorials : []);
-  } catch (x) {}
   return {
     tasks: snapTasks(),
     collapsed: vc,
-    doneHidden: C.isDoneHidden(),
-    memorials: memsJson
+    doneHidden: C.isDoneHidden()
   };
 }
 

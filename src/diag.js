@@ -196,15 +196,35 @@ function lsLimitKb() {
 function storageUsage() {
   try {
     if (typeof localStorage === 'undefined') return null;
-    var bytes = 0;
+    var bytes = 0, items = [];
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
       if (k == null) continue;
       var v = localStorage.getItem(k);
-      bytes += (k.length + (v ? v.length : 0)) * 2;
+      var b = (k.length + (v ? v.length : 0)) * 2;
+      bytes += b;
+      items.push({ k: k, bytes: b });
     }
-    return { kb: Math.round(bytes / 1024), limit: lsLimitKb() };
+    /* v279: список файлов по убыванию размера — видно, что раздулось
+     * (история ↩/↪, копии, кольца телеметрии). */
+    items.sort(function (a, b) {
+      if (b.bytes !== a.bytes) return b.bytes - a.bytes;
+      return a.k < b.k ? -1 : (a.k > b.k ? 1 : 0);
+    });
+    return { kb: Math.round(bytes / 1024), limit: lsLimitKb(), items: items };
   } catch (x) { return null; }
+}
+
+/* Короткое имя файла localStorage для строки диагностики (v279). */
+function shortLsKey(k) {
+  return String(k).replace(/^external-brain-/, '');
+}
+
+/* Размер файла в человеческом виде (v279): Б / КБ / МБ. */
+function fmtBytes(b) {
+  if (b < 1024) return b + ' Б';
+  if (b < 1024 * 1024) return Math.round(b / 1024) + ' КБ';
+  return (b / 1048576).toFixed(1) + ' МБ';
 }
 
 /* Последняя неудачная запись (память сессии): у store.js свой флаг
@@ -305,6 +325,14 @@ function diagText() {
     if (su) {
       lines.push('Хранилище: ' + su.kb + ' КБ из ' + su.limit + ' · ' +
         (su.kb >= su.limit ? 'ПЕРЕПОЛНЕН' : 'норма'));
+      /* v279: список файлов localStorage с размерами (крупные сверху). */
+      if (su.items && su.items.length) {
+        var fparts = [];
+        for (var fi = 0; fi < su.items.length; fi++) {
+          fparts.push(shortLsKey(su.items[fi].k) + ' ' + fmtBytes(su.items[fi].bytes));
+        }
+        lines.push('Файлы: ' + fparts.join(' · '));
+      }
     }
   } catch (x) {}
   try {

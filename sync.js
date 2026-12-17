@@ -141,6 +141,100 @@
     });
   }
 
+  /* Полное удаление могил из файла и локально (v279). Безопасно ТОЛЬКО
+   * когда синхронизируется одно устройство (у дочки локальное хранилище,
+   * без синка). Порядок защищает от воскрешения:
+   *   1) если в файле ещё нет наших могил (удаление не успело уехать) —
+   *      сначала PUT с могилами, чтобы файл узнал об удалении;
+   *   2) затем PUT без могил — файл и локальное состояние чистые.
+   * Union-слив живых сохраняется: живые задачи из файла не теряются. */
+  function countDeleted(arr) {
+    var n = 0;
+    if (Array.isArray(arr)) {
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && arr[i].deleted) n++;
+      }
+    }
+    return n;
+  }
+
+  function purgeAllTombstones(state) {
+    var repo = state.settings.repo;
+    var token = state.settings.token;
+    if (!token) return Promise.resolve({ status: 'no-token', state: state });
+    return purgeAttempt(state, repo, token, MAX_RETRIES).catch(function (e) {
+      return { status: 'error', state: state, error: fmtErr(e) };
+    });
+  }
+
+  function purgeAttempt(state, repo, token, triesLeft) {
+    return getRemote(repo, token).then(function (remote) {
+      if (!remote) {
+        var had = countDeleted(state.tasks);
+        state.tasks = L.dropTombstones(state.tasks);
+        if (had) state.updatedAt = Date.now();
+        return { status: 'purged', state: state, removed: had };
+      }
+      var remoteState = (remote.state && typeof remote.state === 'object') ? remote.state : {};
+      var remoteTasks = L.normalizeTasks(remoteState.tasks);
+      var remoteMems = L.normalizeMemorials(remoteState.memorials);
+      var localMems = L.normalizeMemorials(state.memorials);
+      var mergedTasks = L.mergeTasks(state.tasks, remoteTasks);
+      var mergedMems = L.mergeMemorials(localMems, remoteMems);
+      var remoteNeeds = !L.tasksEqual(mergedTasks, remoteTasks) ||
+        !L.memorialsEqual(mergedMems, remoteMems);
+      var removed = countDeleted(mergedTasks);
+      var stripped = L.dropTombstones(mergedTasks);
+      if (!removed && !remoteNeeds) {
+        state.tasks = mergedTasks;
+        state.memorials = mergedMems;
+        return { status: 'in-sync', state: state, removed: 0 };
+      }
+      var p1;
+      if (remoteNeeds) {
+        var payload1 = {
+          updatedAt: Math.max(state.updatedAt, remoteState.updatedAt || 0, Date.now()),
+          tasks: mergedTasks,
+          memorials: mergedMems
+        };
+        p1 = putRemote(repo, token, payload1, remote.sha).then(function (body) {
+          var sha2 = body && body.content && body.content.sha;
+          if (sha2) return sha2;
+          return getRemote(repo, token).then(function (r) { return r ? r.sha : null; });
+        });
+      } else {
+        p1 = Promise.resolve(remote.sha);
+      }
+      return p1.then(function (sha) {
+        if (!removed) {
+          state.tasks = mergedTasks;
+          state.memorials = mergedMems;
+          state.updatedAt = Date.now();
+          return { status: remoteNeeds ? 'pushed' : 'in-sync', state: state, removed: 0 };
+        }
+        var payload2 = {
+          updatedAt: Math.max(state.updatedAt, Date.now()),
+          tasks: stripped,
+          memorials: mergedMems
+        };
+        return putRemote(repo, token, payload2, sha).then(function () {
+          state.tasks = stripped;
+          state.memorials = mergedMems;
+          state.updatedAt = payload2.updatedAt;
+          return { status: 'purged', state: state, removed: removed };
+        });
+      }).catch(function (e) {
+        var msg = String(e && e.message || e);
+        if (triesLeft > 0 && /github-put (409|422)/.test(msg)) {
+          return sleepFn(backoffDelay(MAX_RETRIES - triesLeft)).then(function () {
+            return purgeAttempt(state, repo, token, triesLeft - 1);
+          });
+        }
+        throw e;
+      });
+    });
+  }
+
   function sleep(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
@@ -233,5 +327,5 @@
     });
   }
 
-  return { syncNow: syncNow, getRemote: getRemote, putRemote: putRemote, fmtErr: fmtErr, publishFile: publishFile };
+  return { syncNow: syncNow, purgeAllTombstones: purgeAllTombstones, getRemote: getRemote, putRemote: putRemote, fmtErr: fmtErr, publishFile: publishFile };
 }));
