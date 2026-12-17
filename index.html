@@ -251,14 +251,6 @@
     #planHeadRow, #memorialHeadRow { display: flex; gap: 8px; max-width: 720px; margin: 0 auto; }
     #planHeadRow button, #memorialHeadRow button { flex: 1 1 0; min-width: 0; font-size: 16px; padding: 4px 8px;
       border: 1px solid #ddd; border-radius: 8px; background: #f7f7f7; }
-    /* Кнопки возврата страниц планов и памятных дат (v277): внизу справа,
-     * над неподвижным футером — под большой палец, вне прокрутки. */
-    .backfab { position: fixed; right: 14px;
-      bottom: calc(40px + env(safe-area-inset-bottom)); z-index: 45;
-      min-width: 52px; font-size: 20px; padding: 8px 12px;
-      border: 1px solid #ddd; border-radius: 12px; background: #f7f7f7;
-      box-shadow: 0 2px 10px rgba(0,0,0,.2);
-      -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
     /* «＋ Памятная дата» (FR-106) — текстовая среди эмодзи-кнопок:
      * шире их (flex 3), без переноса, лишнее — многоточие. */
     #memorialAddBtn { flex: 3 1 0; white-space: nowrap; overflow: hidden;
@@ -450,7 +442,8 @@
   <!-- Страница планирования (ФАЗА 1, FR-95): полноэкранный экран поверх
         списка (кнопка 📅 → pushState/popstate). Настройки планов (целевая
         #planTargetRow + час #planHourRow) — в модалке по кнопке ⚙ в правом
-        верхнем углу (v207; с v277 ⚙ в верхнем ряду, ← — внизу справа). -->
+        верхнем углу (v207; с v277 ⚙ в верхнем ряду, с v278 ← — в нижнем
+        ряду справа, сразу под ⚙). -->
   <div id="planPage">
     <div id="planHead">
       <div id="planHeadTop">
@@ -463,6 +456,7 @@
         <button id="planUndoBtn" title="Отменить" aria-label="Отменить">↩</button>
         <button id="planRedoBtn" title="Вернуть" aria-label="Вернуть">↪</button>
         <button id="planDiagBtn" title="Диагностика" aria-label="Диагностика">ⓘ</button>
+        <button id="planBack" title="Назад к списку" aria-label="Назад к списку">←</button>
       </div>
       <div id="planClockBar" title="Дата и время устройства">--.--.---- --:--:--</div>
     </div>
@@ -517,15 +511,14 @@
          снизу), обновляется renderStatus вместе с #status. Внутри
          #planPage (z 44) — основной подвал уходит под страницу плана. -->
     <footer id="planStatus">Загрузка…</footer>
-    <button id="planBack" class="backfab" title="Назад к списку" aria-label="Назад к списку">←</button>
   </div>
 
   <!-- Страница памятных дат (T-ANNIV-03a, FR-106): каркас поверх списка
         (кнопка 🗓 → pushState/popstate с якорем #memorial, как у 📅).
-        Панель (v277): ⚙ в правом верхнем углу, ряд 🔍 / ↩ / ↪ /
-        «＋ Памятная дата», ← — внизу справа; ⓘ убран в меню ⚙,
-        светофор #memorialSyncLight в верхнем ряду как у планов;
-        инлайн-форм ввода нет (D7). -->
+        Панель (v278): ⚙ в правом верхнем углу, ряд 🔍 / ↩ / ↪ /
+        «＋ Памятная дата» / ← (в нижнем ряду справа, сразу под ⚙);
+        ⓘ убран в меню ⚙, светофор #memorialSyncLight в верхнем ряду
+        как у планов; инлайн-форм ввода нет (D7). -->
   <div id="memorialPage">
     <div id="memorialHead">
       <div id="memorialHeadTop">
@@ -538,6 +531,7 @@
         <button id="memorialUndoBtn" title="Отменить" aria-label="Отменить">↩</button>
         <button id="memorialRedoBtn" title="Вернуть" aria-label="Вернуть">↪</button>
         <button id="memorialAddBtn" title="Памятная дата" aria-label="Памятная дата">＋ Памятная дата</button>
+        <button id="memorialBack" title="Назад к списку" aria-label="Назад к списку">←</button>
       </div>
       <div id="memorialClockBar" title="Дата и время устройства">--.--.---- --:--:--</div>
     </div>
@@ -550,7 +544,6 @@
          вне #memorialScroll, при прокрутке не едет; текст — renderStatus
          по L.memStats. -->
     <footer id="memorialStatus">Загрузка…</footer>
-    <button id="memorialBack" class="backfab" title="Назад к списку" aria-label="Назад к списку">←</button>
   </div>
 
   <!-- Меню ⚙ страницы памятных дат (v258): как #gearMenu, но с двумя

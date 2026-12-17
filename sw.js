@@ -1,4 +1,4 @@
-const CACHE = 'extbrain-v277';
+const CACHE = 'extbrain-v278';
 const ASSETS = [
   './',
   './index.html',
