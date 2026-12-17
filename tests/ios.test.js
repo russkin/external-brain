@@ -1478,9 +1478,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v276 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v276'/.test(appSrc), 'APP_VERSION не v276');
-    assert.ok(/CACHE\s*=\s*'extbrain-v276'/.test(swSrc), 'CACHE не extbrain-v276');
+  it('APP_VERSION и CACHE — v277 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v277'/.test(appSrc), 'APP_VERSION не v277');
+    assert.ok(/CACHE\s*=\s*'extbrain-v277'/.test(swSrc), 'CACHE не extbrain-v277');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -1872,14 +1872,24 @@ describe('планирование ФАЗА 1: страница плана (FR-9
     assert.ok(!/\.focus\(\)/.test(sBlock),
       'открытие страницы плана само ставит фокус (выскакивает клавиатура, v210)');
   });
-  it('шапка плана: заголовок + Назад справа, ряд ↩ ↪ ⓘ ⚙, с поиском (v222)', () => {
+  it('шапка плана: заголовок + ⚙ справа, ряд 🔍 ↩ ↪ ⓘ; ← внизу справа (v277)', () => {
     for (const id of ['planBack', 'planUndoBtn', 'planRedoBtn', 'planDiagBtn', 'planSetBtn', 'planSearchBtn']) {
       assert.ok(html.includes('id="' + id + '"'), 'нет ' + id + ' в шапке плана');
     }
     assert.ok(html.includes('id="planHeadTop"') && html.includes('id="planHeadRow"'),
       'шапка плана не двухрядная');
-    assert.ok(html.indexOf('id="planBack"') > html.indexOf('<h2>'),
-      'Назад не справа (под большой палец)');
+    /* v277: ⚙ в верхнем ряду у правого края. */
+    var top = html.slice(html.indexOf('<div id="planHeadTop">'),
+      html.indexOf('</div>', html.indexOf('<div id="planHeadTop">')));
+    assert.ok(top.indexOf('id="planSetBtn"') > top.indexOf('<h2>'),
+      '⚙ плана не в правом верхнем углу');
+    var rowStart = html.indexOf('id="planHeadRow"');
+    var row = html.slice(rowStart, html.indexOf('</div>', rowStart));
+    assert.ok(row.indexOf('id="planSetBtn"') === -1, '⚙ плана осталась в нижнем ряду');
+    /* v277: ← ушла из шапки вниз справа (под большой палец). */
+    assert.ok(/id="planBack"[^>]*class="backfab"/.test(html), '← плана не внизу справа');
+    assert.ok(html.indexOf('id="planBack"') > html.indexOf('id="planStatus"'),
+      '← плана не вынесена за футер страницы');
     assert.ok(appSrc.includes("on('planUndoBtn'") || historySrc.includes("on('planUndoBtn'"),
       '↩ плана не ведёт на отмену');
     assert.ok(appSrc.includes("on('planRedoBtn'") || historySrc.includes("on('planRedoBtn'"),
@@ -1888,12 +1898,12 @@ describe('планирование ФАЗА 1: страница плана (FR-9
       '🔍 плана ведёт на открытие поиска');
     assert.ok(diagSrc.includes("on('planDiagBtn'"), 'ⓘ плана не открывает диагностику');
   });
-  it('v235: светофор синка на вкладке планирования рядом с ←', () => {
+  it('v235: светофор синка на вкладке планирования в верхнем ряду', () => {
     assert.ok(html.includes('id="planSyncLight"'), 'нет #planSyncLight в шапке плана');
     var top = html.slice(html.indexOf('<div id="planHeadTop">'), html.indexOf('</div>', html.indexOf('<div id="planHeadTop">')));
     assert.ok(top.indexOf('id="planSyncLight"') > top.indexOf('<h2>') &&
-      top.indexOf('id="planSyncLight"') < top.indexOf('id="planBack"'),
-      'светофор плана не между заголовком и ←');
+      top.indexOf('id="planSyncLight"') < top.indexOf('id="planSetBtn"'),
+      'светофор плана не между заголовком и ⚙');
     assert.ok(html.includes('class="synclight"') &&
       (html.match(/class="synclight"/g) || []).length >= 2,
       'у светофоров нет общего класса .synclight');
@@ -2752,24 +2762,32 @@ describe('T-ANNIV-03a: каркас страницы памятных дат (FR
     assert.ok(appSrc.includes("on('memorialBtn', 'click'"), 'открытие не подписано через on()');
   });
 
-  it('экран #memorialPage: панель v258 (⚙ 🔍 ↩ ↪ ＋ ←), без инлайн-форм', () => {
+  it('экран #memorialPage: панель v277 (⚙ справа сверху, ряд 🔍 ↩ ↪ ＋, ← внизу справа), без инлайн-форм', () => {
     assert.ok(html.includes('id="memorialPage"'), 'нет экрана памятных дат');
     assert.ok(html.includes('#memorialPage.open'), 'скрытие не классом .open');
     assert.ok(!/id="memorialPage"[^>]*style=/.test(html),
       'инлайн display:none бьёт класс (панель откроется невидимкой)');
-    /* Порядок кнопок панели v258: ← и ⚙ поменяны местами, ⓘ убран
-     * в меню (отдельной кнопкой в панели нет). */
+    /* v277: ⚙ в верхнем ряду справа, ← внизу справа, в ряду остались
+     * 🔍 ↩ ↪ «＋ Памятная дата»; ⓘ отдельной кнопкой нет. */
+    var topStart = html.indexOf('id="memorialHeadTop"');
+    var top = html.slice(topStart, html.indexOf('</div>', topStart));
+    assert.ok(top.indexOf('id="memorialSetBtn"') > top.indexOf('<h2>'),
+      '⚙ памятных дат не в правом верхнем углу');
     var rowStart = html.indexOf('id="memorialHeadRow"');
     var row = html.slice(rowStart, html.indexOf('</div>', rowStart));
-    var order = ['memorialSetBtn', 'memorialSearchBtn', 'memorialUndoBtn', 'memorialRedoBtn',
-      'memorialAddBtn', 'memorialBack'];
+    var order = ['memorialSearchBtn', 'memorialUndoBtn', 'memorialRedoBtn', 'memorialAddBtn'];
     var last = -1;
     for (const id of order) {
       var p = row.indexOf('id="' + id + '"');
       assert.ok(p !== -1, 'нет ' + id + ' в панели');
-      assert.ok(p > last, id + ' не на своём месте в панели v258');
+      assert.ok(p > last, id + ' не на своём месте в панели v277');
       last = p;
     }
+    assert.ok(row.indexOf('id="memorialSetBtn"') === -1, '⚙ осталась в ряду кнопок');
+    assert.ok(row.indexOf('id="memorialBack"') === -1, '← осталась в ряду кнопок');
+    assert.ok(/id="memorialBack"[^>]*class="backfab"/.test(html), '← памятных дат не внизу справа');
+    assert.ok(html.indexOf('id="memorialBack"') > html.indexOf('id="memorialStatus"'),
+      '← памятных дат не вынесена за футер страницы');
     assert.ok(!row.includes('id="memorialDiagBtn"'), 'ⓘ остался в панели — должен быть в меню ⚙');
     assert.ok(row.includes('＋ Памятная дата'), 'нет кнопки «＋ Памятная дата»');
     /* Инлайн-полей нет: создание и правка — только модалкой (D7). */
