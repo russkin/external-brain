@@ -967,9 +967,18 @@ function centerActiveLine() {
  * клавиатуры возвращал страницу на позицию до фокуса. Теперь editScrollY
  * при уходе фокуса не в поле задачи обнуляется только после последнего
  * захода (k === 3); переход в чужое поле ввода по-прежнему обнуляет
- * позицию сразу в focusin. */
+ * позицию сразу в focusin.
+ * v282: удержание позиции после закрытия — editHoldY/stopEditHold.
+ * Браузер откатывает прокрутку позже первых заходов restore (между
+ * 400 и 700 мс), и страница успевала показать позицию «до клавиатуры»
+ * до возврата — видимое прыганье. Пока удержание активно (~1 с),
+ * обработчик scroll/visualViewport scroll мгновенно возвращает
+ * editHoldY (до отрисовки кадра); ручное касание/колесо и переход в
+ * чужое поле ввода удержание снимают. */
 var editScrollY = null;
 var editPan = 0;
+var editHoldY = null;
+var editHoldTimer = null;
 var kbEditOpen = false;
 var editCloseSeen = false;
 var vvBaseH = 0;
@@ -998,10 +1007,25 @@ function epLog(s) {
   } catch (x) {}
 }
 
+function stopEditHold() {
+  editHoldY = null;
+  if (editHoldTimer) {
+    try { clearTimeout(editHoldTimer); } catch (x) {}
+    editHoldTimer = null;
+  }
+}
+
 function restoreEditScroll() {
   if (editScrollY == null) return;
   var y = editScrollY;
   var n = 0;
+  /* v282: активное удержание — любой поздний откат браузера гасим
+   * в том же обработчике scroll, не давая странице показать старое место. */
+  editHoldY = y;
+  if (editHoldTimer) {
+    try { clearTimeout(editHoldTimer); } catch (x) {}
+  }
+  editHoldTimer = setTimeout(stopEditHold, 1000);
   function attempt() {
     var k = n++;
     try {
@@ -1035,6 +1059,18 @@ function restoreEditScroll() {
  * панорама vv.offsetTop (vo > 0) — итоговая цель pageYOffset + editPan. */
 function trackEditScroll(fromTimer) {
   try {
+    /* v282: пока идёт удержание, мгновенно возвращаем позицию при
+     * любом откате (window scroll или панорама visualViewport). */
+    if (editHoldY != null) {
+      var hvv = window.visualViewport;
+      var hvo = hvv ? (hvv.offsetTop || 0) : 0;
+      var holdCur = (window.pageYOffset || 0) + hvo;
+      if (Math.abs(holdCur - editHoldY) > 1) {
+        var holdPage = Math.max(0, editHoldY - hvo);
+        try { window.scrollTo(0, holdPage); } catch (x2) {}
+        epLog('h:' + holdCur + '->' + (window.pageYOffset || 0));
+      }
+    }
     if (editScrollY == null) return;
     /* v272: панорама visual viewport копится отдельно и НЕ сбрасывается
      * обвалом в 0 (close-сброс может прийти раньше resize). */
@@ -1073,6 +1109,7 @@ function onVvResizeEdit() {
       if (!kbEditOpen) {
         kbEditOpen = true;
         editCloseSeen = false;
+        stopEditHold();
         epLog('open');
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
@@ -1188,6 +1225,7 @@ function init(ctx) {
           var t = e && e.target;
           if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
           if (t.classList && t.classList.contains('tinput')) {
+            stopEditHold();
             editScrollY = window.pageYOffset || 0;
             editCloseSeen = false;
             /* Телеметрия (v270): одна правка = один журнал —
@@ -1208,11 +1246,25 @@ function init(ctx) {
             if (eh > vvBaseH) vvBaseH = eh;
           } else {
             if (editScrollY != null) epLog('fx');
+            stopEditHold();
             editScrollY = null;
             editPan = 0;
           }
         } catch (x) {}
       });
+      /* v282: ручное касание/колесо после закрытия клавиатуры снимает
+       * удержание — пользователь может свободно прокручивать список. */
+      function cancelEditHold() { stopEditHold(); }
+      try {
+        document.addEventListener('touchstart', cancelEditHold, { passive: true });
+        document.addEventListener('pointerdown', cancelEditHold);
+        window.addEventListener('wheel', cancelEditHold, { passive: true });
+      } catch (x) {
+        try {
+          document.addEventListener('touchstart', cancelEditHold);
+          document.addEventListener('pointerdown', cancelEditHold);
+        } catch (e2) {}
+      }
     } catch (x) {}
     /* Пересчёт при отпускании: settled-события иногда не приходят вовсе —
      * принудительный пересчёт на touchend лечит без ожидания событий. */

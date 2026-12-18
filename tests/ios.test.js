@@ -1494,6 +1494,37 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(/epLog\('fx'\)[\s\S]{0,120}editScrollY = null;[\s\S]{0,60}editPan = 0;/.test(rendSrc),
       'переход фокуса в чужое поле больше не обнуляет позицию сразу');
   });
+  it('v282: удержание позиции после закрытия — откат гасится сразу', () => {
+    /* Браузерный откат приходит позже первых заходов restore (между
+     * 400 и 700 мс) — страница успевала показать старое место, потом
+     * последний заход возвращал позицию (видимое прыганье). Удержание
+     * (editHoldY) ловит откат в scroll-обработчике и возвращает
+     * позицию сразу; ручное касание/колесо и чужое поле снимают. */
+    assert.ok(rendSrc.includes('var editHoldY = null') &&
+      rendSrc.includes('function stopEditHold'),
+      'нет удержания позиции после закрытия');
+    var iRest = rendSrc.indexOf('function restoreEditScroll');
+    assert.ok(iRest !== -1, 'нет restoreEditScroll');
+    var blk = rendSrc.slice(iRest, rendSrc.indexOf('function trackEditScroll', iRest));
+    assert.ok(/editHoldY = y;[\s\S]{0,400}editHoldTimer = setTimeout\(stopEditHold, 1000\)/.test(blk),
+      'restore не включает удержание на время возврата');
+    assert.ok(/if \(editHoldY != null\)[\s\S]{0,600}Math\.abs\(holdCur - editHoldY\) > 1[\s\S]{0,200}window\.scrollTo\(0, holdPage\)/.test(rendSrc),
+      'scroll-обработчик не возвращает позицию мгновенно');
+    assert.ok(/var holdPage = Math\.max\(0, editHoldY - hvo\)/.test(rendSrc),
+      'цель удержания не учитывает панораму visualViewport');
+    /* Удержание снимают: ручное касание/колесо, чужое поле, новое
+     * открытие клавиатуры (переоткрытие без focusin). */
+    assert.ok(rendSrc.includes("addEventListener('touchstart', cancelEditHold") &&
+      rendSrc.includes("addEventListener('pointerdown', cancelEditHold") &&
+      rendSrc.includes("addEventListener('wheel', cancelEditHold"),
+      'ручное касание/колесо не снимает удержание');
+    assert.ok(/if \(editScrollY != null\) epLog\('fx'\);\s*\n\s*stopEditHold\(\);/.test(rendSrc),
+      'переход в чужое поле не снимает удержание');
+    assert.ok(/kbEditOpen = true;\s*\n\s*editCloseSeen = false;\s*\n\s*stopEditHold\(\);/.test(rendSrc),
+      'переоткрытие клавиатуры не снимает удержание');
+    assert.ok(/contains\('tinput'\)[\s\S]{0,80}stopEditHold\(\)/.test(rendSrc),
+      'новый фокус на задаче не снимает старое удержание');
+  });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
     assert.ok(syncSrc.includes('normalizeTasks'), 'нет normalizeTasks в sync');
@@ -1538,9 +1569,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v281 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v281'/.test(appSrc), 'APP_VERSION не v281');
-    assert.ok(/CACHE\s*=\s*'extbrain-v281'/.test(swSrc), 'CACHE не extbrain-v281');
+  it('APP_VERSION и CACHE — v282 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v282'/.test(appSrc), 'APP_VERSION не v282');
+    assert.ok(/CACHE\s*=\s*'extbrain-v282'/.test(swSrc), 'CACHE не extbrain-v282');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
