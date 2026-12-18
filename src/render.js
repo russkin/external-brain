@@ -1007,80 +1007,118 @@ function epLog(s) {
   } catch (x) {}
 }
 
-/* v283 (ВРЕМЕННАЯ ПРОБА, выпилить после замера): проверка трюка
- * readOnly на Honor — закрывает ли Android клавиатуру без потери
- * фокуса. Кнопка в шапке видна только при открытой клавиатуре;
- * обычные тапы мимо не перехватываются. */
-var kbTestBtn = null;
-var kbTestRunning = false;
+/* v284: тап мимо редактируемой задачи при открытой клавиатуре ведёт
+ * себя как Android «Назад» — клавиатура закрывается, фокус и каретка
+ * остаются в строке. Трюк проверен пробой v283 на Honor: readOnly=true
+ * прячет IME без blur (позиция не откатывается), readOnly=false можно
+ * вернуть сразу после закрытия. Обычные тапы мимо перехватываются
+ * только пока клавиатура открыта и цель — не чужой контрол. */
+var kbKeepEl = null;
+var kbKeepTimer = null;
+var kbTapPid = null;
+var kbTapX = 0;
+var kbTapY = 0;
+var kbTapMoved = false;
 
-function kbTestLog(tag, ae) {
+function kbKeepProtected(t) {
+  try {
+    if (!t || !t.closest) return false;
+    return !!t.closest('button, a, input, textarea, select, label, ' +
+      '.grip, .doneflag, .delflag, .done-sep, .synclight, ' +
+      '#modalBack, #repoModalBack, #gearMenu, #memorialMenu, #searchBar, ' +
+      '#planPage, #memorialPage');
+  } catch (x) { return true; }
+}
+
+function kbKeepClear() {
+  if (kbKeepTimer) {
+    try { clearTimeout(kbKeepTimer); } catch (x) {}
+    kbKeepTimer = null;
+  }
+  if (kbKeepEl) {
+    try { kbKeepEl.readOnly = false; } catch (x) {}
+    kbKeepEl = null;
+  }
+}
+
+function hideKeyboardKeepFocus() {
+  if (!kbEditOpen || editScrollY == null) return;
+  var ae = document.activeElement;
+  if (!ae || !ae.classList || !ae.classList.contains('tinput')) {
+    epLog('k:noact');
+    return;
+  }
+  kbKeepClear();
+  kbKeepEl = ae;
+  try { ae.readOnly = true; } catch (x) {
+    kbKeepEl = null;
+    return;
+  }
   try {
     var vv = window.visualViewport;
-    var act = document.activeElement;
-    epLog(tag + ':act=' + (act === ae ? 1 : 0) + ',y=' +
-      Math.round(window.pageYOffset || 0) + ',h=' +
-      Math.round(vv ? (vv.height || 0) : 0) + ',ro=' +
-      (ae && ae.readOnly ? 1 : 0));
+    epLog('k:on,y=' + Math.round(window.pageYOffset || 0) + ',h=' +
+      Math.round(vv ? (vv.height || 0) : 0));
+  } catch (x) {}
+  /* Страховка: readOnly не спрятал клавиатуру — обычный blur, позицию
+   * удержит restore (v282). */
+  kbKeepTimer = setTimeout(function () {
+    kbKeepTimer = null;
+    if (kbKeepEl !== ae) return;
+    if (kbEditOpen) {
+      epLog('k:fb');
+      try { ae.readOnly = false; } catch (x) {}
+      kbKeepEl = null;
+      try { ae.blur(); } catch (x) {}
+    } else {
+      try { ae.readOnly = false; } catch (x) {}
+      kbKeepEl = null;
+    }
+  }, 300);
+}
+
+function onKbTapDown(e) {
+  try {
+    kbTapPid = null;
+    if (!kbEditOpen || editScrollY == null) return;
+    if (!e || (e.button != null && e.button !== 0)) return;
+    var ae = document.activeElement;
+    if (!ae || !ae.classList || !ae.classList.contains('tinput')) return;
+    if (kbKeepProtected(e.target)) return;
+    kbTapPid = e.pointerId;
+    kbTapX = e.clientX || 0;
+    kbTapY = e.clientY || 0;
+    kbTapMoved = false;
+    if (e.cancelable && e.preventDefault) e.preventDefault();
   } catch (x) {}
 }
 
-function kbTestRun() {
-  if (kbTestRunning) return;
-  var ae = document.activeElement;
-  if (!ae || !ae.classList || !ae.classList.contains('tinput')) {
-    epLog('rt:noact=' + (ae && ae.tagName ? ae.tagName : '?'));
-    return;
-  }
-  kbTestRunning = true;
-  kbTestLog('rt:s', ae);
-  try { ae.readOnly = true; } catch (x) {}
-  kbTestLog('rt:on', ae);
-  setTimeout(function () {
-    kbTestLog('rt:150', ae);
-  }, 150);
-  setTimeout(function () {
-    try { ae.readOnly = false; } catch (x) {}
-    kbTestLog('rt:off', ae);
-  }, 500);
-  setTimeout(function () {
-    kbTestLog('rt:900', ae);
-    kbTestRunning = false;
-  }, 900);
+function onKbTapMove(e) {
+  try {
+    if (kbTapPid == null || !e || e.pointerId !== kbTapPid) return;
+    if (Math.abs((e.clientX || 0) - kbTapX) > 10 ||
+      Math.abs((e.clientY || 0) - kbTapY) > 10) kbTapMoved = true;
+  } catch (x) {}
 }
 
-function ensureKbTestBtn() {
-  if (kbTestBtn) return kbTestBtn;
-  var row = null;
-  try { row = document.getElementById('titleRow'); } catch (x) { row = null; }
-  if (!row) return null;
-  var b = document.createElement('button');
-  b.id = 'kbTestBtn';
-  b.type = 'button';
-  b.textContent = 'ТЕСТ IME';
-  b.style.cssText = 'display:none;padding:2px 6px;font-size:11px;' +
-    'border:1px solid #c09;background:#ffe6f7;color:#909;border-radius:6px;';
-  function onDown(e) {
-    if (e && e.preventDefault) e.preventDefault();
-    if (e && e.stopPropagation) e.stopPropagation();
-    kbTestRun();
-  }
-  b.addEventListener('pointerdown', onDown);
-  b.addEventListener('mousedown', function (e) {
-    if (e && e.preventDefault) e.preventDefault();
-  });
-  row.appendChild(b);
-  kbTestBtn = b;
-  return b;
+function onKbTapUp(e) {
+  try {
+    if (kbTapPid == null) return;
+    if (e && e.pointerId != null && e.pointerId !== kbTapPid) return;
+    var moved = kbTapMoved;
+    kbTapPid = null;
+    kbTapMoved = false;
+    if (moved) return;
+    hideKeyboardKeepFocus();
+  } catch (x) {}
 }
 
-function showKbTestBtn() {
-  var b = ensureKbTestBtn();
-  if (b) b.style.display = '';
-}
-
-function hideKbTestBtn() {
-  if (kbTestBtn) kbTestBtn.style.display = 'none';
+function onKbTapCancel(e) {
+  try {
+    if (kbTapPid == null) return;
+    if (e && e.pointerId != null && e.pointerId !== kbTapPid) return;
+    kbTapPid = null;
+    kbTapMoved = false;
+  } catch (x) {}
 }
 
 function stopEditHold() {
@@ -1187,7 +1225,6 @@ function onVvResizeEdit() {
         editCloseSeen = false;
         stopEditHold();
         epLog('open');
-        showKbTestBtn();
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
         setTimeout(function () { trackEditScroll(true); }, 300);
@@ -1197,7 +1234,7 @@ function onVvResizeEdit() {
       editCloseSeen = true;
       epLog('close to=' + editScrollY);
       restoreEditScroll();
-      hideKbTestBtn();
+      kbKeepClear();
     }
   } catch (x) {}
 }
@@ -1294,6 +1331,19 @@ function init(ctx) {
          * не шлёт window scroll — слушаем и её. */
         window.visualViewport.addEventListener('scroll',
           function () { trackEditScroll(false); });
+      }
+      /* v284: тап мимо с сохранением фокуса (как «Назад»). Pointer-события
+       * на документе: тап без сдвига гасит клавиатуру через readOnly,
+       * свайп/прокрутка (сдвиг > 10px) не перехватываются. */
+      try {
+        document.addEventListener('pointerdown', onKbTapDown, true);
+        document.addEventListener('pointermove', onKbTapMove, true);
+        document.addEventListener('pointerup', onKbTapUp, true);
+        document.addEventListener('pointercancel', onKbTapCancel, true);
+      } catch (x) {
+        document.addEventListener('pointerdown', onKbTapDown, true);
+        document.addEventListener('pointermove', onKbTapMove, true);
+        document.addEventListener('pointerup', onKbTapUp, true);
       }
       /* Слушатель передаёт явный флаг: события scroll приходят с Event
        * (truthy) — без обёртки ветка добра приняла бы его за таймер. */

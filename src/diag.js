@@ -403,14 +403,14 @@ function diagText() {
   lines.push(b.error ? b.error + ' ' + b.stack : 'Ошибок JS: нет');
   /* Телеметрия позиции (v270, временная): кольцо из render.js —
    * события вьюпорта, запись и возврат позиции при закрытии клавиатуры.
-   * Кольцо сбрасывается при фокусе на строке; последние 20 записей
-   * с дельтами мс от первой (v283: временно 20 — проба readOnly). */
+   * Кольцо сбрасывается при фокусе на строке; последние 8 записей
+   * с дельтами мс от первой. */
   try {
     var ep = JSON.parse(localStorage.getItem('external-brain-editpos-v1') || '[]');
     if (Array.isArray(ep) && ep.length) {
       var t0ep = ep[0].at || 0;
       var epp = [];
-      var epFrom = Math.max(0, ep.length - 20);
+      var epFrom = Math.max(0, ep.length - 8);
       for (var epi = epFrom; epi < ep.length; epi++) {
         epp.push('+' + Math.max(0, ((ep[epi].at || 0) - t0ep)) + ' ' + ep[epi].s);
       }

@@ -1525,29 +1525,41 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(/contains\('tinput'\)[\s\S]{0,80}stopEditHold\(\)/.test(rendSrc),
       'новый фокус на задаче не снимает старое удержание');
   });
-  it('v283: проба readOnly — кнопка «ТЕСТ IME» и логи rt:', () => {
-    /* Временная проба на Honor: кнопка в шапке только при открытой
-     * клавиатуре; на своём pointerdown не даёт фокусу уйти, ставит
-     * readOnly активному .tinput и через 500 мс снимает; события
-     * rt:* пишутся в кольцо «Позиция:». Обычные тапы не перехвачены. */
-    assert.ok(rendSrc.includes("b.textContent = 'ТЕСТ IME'") &&
-      rendSrc.includes('function kbTestRun'),
-      'нет пробной кнопки readOnly');
-    assert.ok(/function kbTestRun[\s\S]{0,1200}ae\.readOnly = true[\s\S]{0,900}ae\.readOnly = false/.test(rendSrc),
-      'проба не ставит/не снимает readOnly');
-    assert.ok(/b\.addEventListener\('pointerdown', onDown\)[\s\S]{0,160}preventDefault/.test(rendSrc) ||
-      /function onDown\(e\)[\s\S]{0,160}preventDefault/.test(rendSrc),
-      'кнопка пробы не гасит blur на pointerdown');
-    assert.ok(/epLog\('open'\);\s*\n\s*showKbTestBtn\(\)/.test(rendSrc) &&
-      /epLog\('close to=' \+ editScrollY\);\s*\n\s*restoreEditScroll\(\);\s*\n\s*hideKbTestBtn\(\)/.test(rendSrc),
-      'кнопка пробы не показывается/прячется по клавиатуре');
-    assert.ok(rendSrc.includes("kbTestLog('rt:s'") &&
-      rendSrc.includes("kbTestLog('rt:on'") &&
-      rendSrc.includes("kbTestLog('rt:off'") &&
-      rendSrc.includes("kbTestLog('rt:900'"),
-      'нет логов пробы rt:*');
-    assert.ok(diagSrc.includes('ep.length - 20'),
-      'диагностика не печатает 20 записей пробы');
+  it('v284: тап мимо при открытой клавиатуре — как «Назад» (readOnly)', () => {
+    /* Проба v283 подтвердила на Honor: readOnly=true прячет клавиатуру
+     * без blur, фокус/каретка и позиция остаются. Проба выпилена,
+     * перехват — только тап (не свайп/скролл) мимо контролов. */
+    assert.ok(!rendSrc.includes('ТЕСТ IME') &&
+      !rendSrc.includes('kbTestBtn') && !rendSrc.includes('kbTestRun') &&
+      !rendSrc.includes('kbTestLog') && !rendSrc.includes('showKbTestBtn') &&
+      !rendSrc.includes('hideKbTestBtn'),
+      'проба v283 осталась в render.js');
+    assert.ok(diagSrc.includes('ep.length - 8') &&
+      !diagSrc.includes('ep.length - 20'),
+      'диагностика не вернулась к 8 записям');
+    assert.ok(rendSrc.includes('function hideKeyboardKeepFocus') &&
+      rendSrc.includes('function kbKeepClear') &&
+      rendSrc.includes('function kbKeepProtected'),
+      'нет помощников удержания фокуса');
+    assert.ok(/function hideKeyboardKeepFocus[\s\S]{0,700}ae\.readOnly = true[\s\S]{0,900}ae\.readOnly = false[\s\S]{0,400}ae\.blur\(\)/.test(rendSrc),
+      'readOnly-трюк/страховочный blur не реализованы');
+    assert.ok(rendSrc.includes("addEventListener('pointerdown', onKbTapDown, true)") &&
+      rendSrc.includes("addEventListener('pointermove', onKbTapMove, true)") &&
+      rendSrc.includes("addEventListener('pointerup', onKbTapUp, true)") &&
+      rendSrc.includes("addEventListener('pointercancel', onKbTapCancel, true)"),
+      'нет перехвата pointer-событий на документе');
+    assert.ok(/function onKbTapDown[\s\S]{0,500}!kbEditOpen[\s\S]{0,300}contains\('tinput'\)[\s\S]{0,150}kbKeepProtected/.test(rendSrc),
+      'перехват не ограничен открытой клавиатурой/строкой/контролами');
+    assert.ok(rendSrc.includes("button, a, input, textarea, select, label") &&
+      rendSrc.includes('.done-sep') && rendSrc.includes('#searchBar'),
+      'тап по контролам/чужим полям не исключён');
+    assert.ok(/function onKbTapDown[\s\S]{0,500}e\.preventDefault\(\)/.test(rendSrc),
+      'тап не гасит blur на pointerdown');
+    assert.ok(/function onKbTapMove[\s\S]{0,300}> 10[\s\S]{0,100}kbTapMoved = true/.test(rendSrc) &&
+      /function onKbTapUp[\s\S]{0,500}if \(moved\) return;[\s\S]{0,100}hideKeyboardKeepFocus\(\)/.test(rendSrc),
+      'свайп/скролл не отсекается от тапа');
+    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,180}restoreEditScroll\(\);\s*\n\s*kbKeepClear\(\)/.test(rendSrc),
+      'закрытие клавиатуры не снимает readOnly');
   });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
@@ -1593,9 +1605,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v283 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v283'/.test(appSrc), 'APP_VERSION не v283');
-    assert.ok(/CACHE\s*=\s*'extbrain-v283'/.test(swSrc), 'CACHE не extbrain-v283');
+  it('APP_VERSION и CACHE — v284 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v284'/.test(appSrc), 'APP_VERSION не v284');
+    assert.ok(/CACHE\s*=\s*'extbrain-v284'/.test(swSrc), 'CACHE не extbrain-v284');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
