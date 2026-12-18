@@ -1476,6 +1476,24 @@ describe('синк: триггеры и протокол', () => {
       'focusin не составляет позицию из панорамы');
     assert.ok(rendSrc.includes('editPan = 0'), 'editPan не сбрасывается у чужого поля');
   });
+  it('v281: тап мимо задачи не отменяет возврат позиции', () => {
+    /* При тапе по пустому месту фокус уходит в body — activeElement уже
+     * не .tinput. v272 обнулял editScrollY на первом же заходе restore,
+     * повторные (150/400/700) выходили, и поздний откат браузера после
+     * закрытия клавиатуры возвращал страницу на позицию до фокуса.
+     * Теперь обнуление — только после последнего захода (k === 3). */
+    var iRest = rendSrc.indexOf('function restoreEditScroll');
+    assert.ok(iRest !== -1, 'нет restoreEditScroll');
+    var iTrack = rendSrc.indexOf('function trackEditScroll', iRest);
+    assert.ok(iTrack > iRest, 'не найден конец restoreEditScroll');
+    var blk = rendSrc.slice(iRest, iTrack);
+    assert.ok(/if \(k === 3\) \{[\s\S]{0,200}contains\('tinput'\)[\s\S]{0,80}editScrollY = null/.test(blk),
+      'позиция обнуляется до последнего захода — тап в body отменяет возврат');
+    assert.ok(blk.includes('setTimeout(attempt, 700)'),
+      'последний заход возврата потерян');
+    assert.ok(/epLog\('fx'\)[\s\S]{0,120}editScrollY = null;[\s\S]{0,60}editPan = 0;/.test(rendSrc),
+      'переход фокуса в чужое поле больше не обнуляет позицию сразу');
+  });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
     assert.ok(syncSrc.includes('normalizeTasks'), 'нет normalizeTasks в sync');
@@ -1520,9 +1538,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v280 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v280'/.test(appSrc), 'APP_VERSION не v280');
-    assert.ok(/CACHE\s*=\s*'extbrain-v280'/.test(swSrc), 'CACHE не extbrain-v280');
+  it('APP_VERSION и CACHE — v281 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v281'/.test(appSrc), 'APP_VERSION не v281');
+    assert.ok(/CACHE\s*=\s*'extbrain-v281'/.test(swSrc), 'CACHE не extbrain-v281');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

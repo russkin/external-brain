@@ -960,7 +960,14 @@ function centerActiveLine() {
  * vv.offsetTop > 0 за сессию: обвал в 0 при закрытии НЕ перёртывает
  * запомненное (порядок событий «vv-scroll раньше resize»), на
  * resizes-content (vo всегда 0) editPan=0 — поведение как v271.
- * Панораму ловит подписка visualViewport 'scroll' → trackEditScroll. */
+ * Панораму ловит подписка visualViewport 'scroll' → trackEditScroll.
+ * v281: при тапе по пустому месту фокус уходит в body, и activeElement
+ * уже не .tinput — раньше первый же заход restore обнулял editScrollY,
+ * повторные заходы выходили, а поздний откат браузера после закрытия
+ * клавиатуры возвращал страницу на позицию до фокуса. Теперь editScrollY
+ * при уходе фокуса не в поле задачи обнуляется только после последнего
+ * захода (k === 3); переход в чужое поле ввода по-прежнему обнуляет
+ * позицию сразу в focusin. */
 var editScrollY = null;
 var editPan = 0;
 var kbEditOpen = false;
@@ -1002,8 +1009,13 @@ function restoreEditScroll() {
       var cur = window.pageYOffset || 0;
       if (Math.abs(cur - y) > 1) window.scrollTo(0, y);
       epLog('r' + k + ':' + y + '->' + (window.pageYOffset || 0));
-      var ae = document.activeElement;
-      if (!(ae && ae.classList && ae.classList.contains('tinput'))) editScrollY = null;
+      /* v281: не обнуляем позицию на первом заходе — при тапе мимо
+       * (фокус в body) поздний откат браузера ещё впереди, повторные
+       * заходы должны его перебить. Чистим только после последнего. */
+      if (k === 3) {
+        var ae = document.activeElement;
+        if (!(ae && ae.classList && ae.classList.contains('tinput'))) editScrollY = null;
+      }
     } catch (x) {}
   }
   attempt();
