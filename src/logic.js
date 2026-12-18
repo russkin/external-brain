@@ -277,6 +277,52 @@ function removeTask(tasks, id, nowMs) {
   return task;
 }
 
+/* Ветка для удаления (v280): задача и все вложенные ниже в переданном
+ * порядке (как completeBranch — lineTasks/doneList). Обход до первой
+ * строки с отступом <= отступа корня. Возвращает id (сам корень первым). */
+function branchIds(ordered, id) {
+  if (!Array.isArray(ordered)) return [];
+  var idx = -1;
+  for (var i = 0; i < ordered.length; i++) {
+    if (ordered[i] && ordered[i].id === id) { idx = i; break; }
+  }
+  if (idx === -1 || !ordered[idx] || ordered[idx].deleted) return [];
+  var base = normIndent(ordered[idx].indent);
+  var out = [];
+  for (var j = idx; j < ordered.length; j++) {
+    var t = ordered[j];
+    if (!t) continue;
+    if (j > idx && normIndent(t.indent) <= base) break;
+    if (t.deleted) continue;
+    out.push(t.id);
+  }
+  return out;
+}
+
+/* Удалить ветку (v280): родитель + все вложенные — tombstone'ы одной
+ * мутацией (↩ возвращает всю ветку). Порядок — как на экране (передаёт
+ * UI: lineTasks для живых, doneList для выполненных; планы плоские).
+ * Возвращает id удалённых (пусто — задачи нет/уже удалена). */
+function removeBranch(ordered, id, nowMs) {
+  var ids = branchIds(ordered, id);
+  if (!ids.length) return [];
+  var now = toInt(nowMs, Date.now());
+  var out = [];
+  for (var k = 0; k < ids.length; k++) {
+    for (var j = 0; j < ordered.length; j++) {
+      var t = ordered[j];
+      if (t && t.id === ids[k] && !t.deleted) {
+        t.deleted = true;
+        t.updatedAt = now;
+        t.ts = now;
+        out.push(t.id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /* Сжатие могил: tombstone заменяется минимальным маркером
  * {id, deleted, ts/updatedAt, min:true} (флаг — чтобы диагностика
  * отличала сжатые от полных; whitelist его хранит, старые версии
@@ -2492,6 +2538,8 @@ var api = {
   reopenBranch: reopenBranch,
   fitVisibleSlots: fitVisibleSlots,
   removeTask: removeTask,
+  branchIds: branchIds,
+  removeBranch: removeBranch,
   purgeTombstones: purgeTombstones,
   dropTombstones: dropTombstones,
   setIndent: setIndent,

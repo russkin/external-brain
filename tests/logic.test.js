@@ -160,6 +160,30 @@ describe('готово / вернуть / удалить', () => {
     assert.equal(L.reopenTask(t, 'z', 1), null);
     assert.equal(L.removeTask(t, 'z', 1), null);
   });
+  it('removeBranch: ветка целиком tombstone, соседи не тронуты (v280)', () => {
+    const t = L.blankTasks();
+    mk(t, 'P', 1000, { id: 'p' });
+    mk(t, 'K1', 2000, { id: 'k1', indent: 1 });
+    mk(t, 'V', 3000, { id: 'v', indent: 2 });
+    mk(t, 'K2', 4000, { id: 'k2', indent: 1 });
+    mk(t, 'S', 5000, { id: 's', indent: 2 });
+    mk(t, 'Q', 6000, { id: 'q' });
+    const order = ['p', 'k1', 'v', 'k2', 's', 'q'].map((id) => L.getTask(t, id));
+    assert.deepEqual(L.branchIds(order, 'p'), ['p', 'k1', 'v', 'k2', 's']);
+    assert.deepEqual(L.branchIds(order, 'k1'), ['k1', 'v']);
+    assert.deepEqual(L.branchIds(order, 'q'), ['q']);
+    assert.deepEqual(L.branchIds(order, 'nope'), []);
+    assert.deepEqual(L.branchIds(null, 'p'), []);
+    const removed = L.removeBranch(order, 'p', 9000);
+    assert.deepEqual(removed, ['p', 'k1', 'v', 'k2', 's']);
+    for (const id of removed) {
+      assert.equal(L.getTask(t, id).deleted, true, id + ' не удалена');
+      assert.equal(L.getTask(t, id).ts, 9000);
+    }
+    assert.ok(!L.getTask(t, 'q').deleted);
+    assert.deepEqual(L.removeBranch(order, 'p', 9500), [], 'повтор — no-op');
+    assert.deepEqual(L.removeBranch(null, 'p', 1), []);
+  });
 });
 
 describe('выпиленное: фокус и нарезка', () => {

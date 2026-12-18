@@ -1158,7 +1158,7 @@ describe('логика вызывается с state.tasks', () => {
       logicSrc.includes('dropTombstones: dropTombstones'),
       'logic.js без dropTombstones');
   });
-  it('v279: диагностика — список файлов localStorage с размерами', () => {
+  it('v280: диагностика — список файлов localStorage с размерами построчно', () => {
     assert.ok(diagSrc.includes('function storageUsage') &&
       diagSrc.includes('items.push({ k: k, bytes: b })') &&
       /items\.sort\(function \(a, b\)[\s\S]{0,200}b\.bytes - a\.bytes/.test(diagSrc),
@@ -1167,8 +1167,10 @@ describe('логика вызывается с state.tasks', () => {
       diagSrc.includes("replace(/^external-brain-/, '')") &&
       diagSrc.includes('function fmtBytes'),
       'нет коротких имён/формата размеров файлов');
-    assert.ok(diagSrc.includes("lines.push('Файлы: ' + fparts.join("),
-      'диагностика не печатает список файлов');
+    assert.ok(diagSrc.includes("lines.push('Файлы (' + su.items.length + '):')") &&
+      diagSrc.includes("lines.push('  ' + shortLsKey(su.items[fi].k) + ' — ' + fmtBytes(su.items[fi].bytes))") &&
+      !diagSrc.includes('fparts.join('),
+      'диагностика не печатает файлы построчно');
   });
   it('меню не вылезает за маленький экран', () => {
     assert.ok(/#gearMenu\.open(?:,\s*#memorialMenu\.open)?\s*\{[^}]*max-height:\s*calc\(100vh - 70px\)[^}]*overflow-y:\s*auto/.test(html),
@@ -1518,9 +1520,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v279 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v279'/.test(appSrc), 'APP_VERSION не v279');
-    assert.ok(/CACHE\s*=\s*'extbrain-v279'/.test(swSrc), 'CACHE не extbrain-v279');
+  it('APP_VERSION и CACHE — v280 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v280'/.test(appSrc), 'APP_VERSION не v280');
+    assert.ok(/CACHE\s*=\s*'extbrain-v280'/.test(swSrc), 'CACHE не extbrain-v280');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -1805,9 +1807,30 @@ describe('удаление свайпом (v150)', () => {
   });
   it('удаление через историю, с подтверждением', () => {
     assert.ok(appSrc.includes('function askDeleteTask(taskId)'), 'нет askDeleteTask');
-    assert.ok(appSrc.includes('L.removeTask(state.tasks, taskId)'), 'удаление не tombstone');
+    assert.ok(appSrc.includes('L.removeTask(state.tasks, id)'), 'удаление не tombstone');
     assert.ok(appSrc.includes('askDeleteTask: askDeleteTask'), 'удаление не отдано отрисовке');
     assert.ok(/Удалить задачу/.test(appSrc), 'нет подтверждения удаления');
+  });
+  it('v280: удаление родителя уносит ветку (вариант А)', () => {
+    assert.ok(logicSrc.includes('function branchIds') && logicSrc.includes('function removeBranch') &&
+      logicSrc.includes('branchIds: branchIds') && logicSrc.includes('removeBranch: removeBranch'),
+      'logic.js без удаления ветки');
+    assert.ok(appSrc.includes('function removeTaskBranch') &&
+      appSrc.includes('L.removeBranch(ord, id)') &&
+      appSrc.includes('L.branchIds(ord, t.id)'),
+      'UI не удаляет ветку');
+    assert.ok(appSrc.includes('function deleteBranchOrder') &&
+      appSrc.includes("if (t.status === 'done') return L.doneList(state.tasks)") &&
+      appSrc.includes('if (!t || L.isPlanned(t)) return null') &&
+      appSrc.includes('return lineTasks()'),
+      'порядок ветки не как на экране (планы плоские, done отдельно)');
+    assert.ok(/и вложенных \(/.test(appSrc) && appSrc.includes('вместе с вложенными ('),
+      'подтверждение не называет число вложенных');
+    var iRB = appSrc.indexOf('function removeTaskBranch');
+    var rbBody = appSrc.slice(iRB, iRB + 700);
+    assert.ok(rbBody.includes('L.removeBranch(ord, id)') && rbBody.includes('ensureStarter()') &&
+      rbBody.includes("}, 'delete');"),
+      'удаление ветки без стартера/истории');
   });
   it('тап по кнопке не закрывает панель', () => {
     assert.ok(gestSrc.includes('.delflag'), 'тап по удалению закрывает панель');

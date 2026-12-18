@@ -325,13 +325,13 @@ function diagText() {
     if (su) {
       lines.push('Хранилище: ' + su.kb + ' КБ из ' + su.limit + ' · ' +
         (su.kb >= su.limit ? 'ПЕРЕПОЛНЕН' : 'норма'));
-      /* v279: список файлов localStorage с размерами (крупные сверху). */
+      /* v279: список файлов localStorage с размерами (крупные сверху).
+       * v280: построчно — каждый файл отдельной строкой. */
       if (su.items && su.items.length) {
-        var fparts = [];
+        lines.push('Файлы (' + su.items.length + '):');
         for (var fi = 0; fi < su.items.length; fi++) {
-          fparts.push(shortLsKey(su.items[fi].k) + ' ' + fmtBytes(su.items[fi].bytes));
+          lines.push('  ' + shortLsKey(su.items[fi].k) + ' — ' + fmtBytes(su.items[fi].bytes));
         }
-        lines.push('Файлы: ' + fparts.join(' · '));
       }
     }
   } catch (x) {}

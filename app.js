@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v279';
+  var APP_VERSION = 'v280';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -919,14 +919,51 @@
     return created;
   }
 
+  /* Ветка удаления (v280): порядок — как строки реально видны. Живые —
+   * lineTasks, выполненные — doneList, планы плоские (отступов на
+   * странице плана нет — ветки у них нет, удаляется только запись). */
+  function deleteBranchOrder(t) {
+    if (!t || L.isPlanned(t)) return null;
+    if (t.status === 'done') return L.doneList(state.tasks);
+    return lineTasks();
+  }
+  function deleteBranchN(t) {
+    var ord = deleteBranchOrder(t);
+    if (!ord) return 0;
+    return Math.max(0, L.branchIds(ord, t.id).length - 1);
+  }
+  /* Удалить задачу вместе с вложенными (v280, вариант А): родитель и
+   * дети — tombstone'ы одной мутацией (↩ возвращает всю ветку); если
+   * список опустел — стартер. Планы — одиночным removeTask. */
+  function removeTaskBranch(taskId) {
+    var t = L.getTask(state.tasks, taskId);
+    if (!t || t.deleted) return;
+    var ord = deleteBranchOrder(t);
+    var id = t.id;
+    mutate(function () {
+      if (ord) L.removeBranch(ord, id);
+      else L.removeTask(state.tasks, id);
+      ensureStarter();
+    }, 'delete');
+  }
+
   /* Удалить пустую строку кнопкой-флагом «✕ Удалить»: только если в списке
    * есть ещё живые (последняя неудаляема — иначе список опустеет и некуда
-   * будет встать). Дети удаляемой остаются на месте, как в сцепке. */
+   * будет встать). С вложенными (v280) — вся ветка, с подтверждением. */
   function deleteEmptyTask(taskId) {
     var t = L.getTask(state.tasks, taskId);
     if (!t || t.deleted) return;
     if (lineTasks().length <= 1) return;
-    mutate(function () { L.removeTask(state.tasks, taskId); }, 'delete');
+    var kids = deleteBranchN(t);
+    if (kids > 0) {
+      askConfirm('Удалить пустую строку вместе с вложенными (' + kids + ')? Отменить можно стрелкой ↩.').then(function (ok) {
+        if (!ok || !state) return;
+        removeTaskBranch(taskId);
+        try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
+      });
+      return;
+    }
+    removeTaskBranch(taskId);
     /* Строка перестроена синхронно — следом придёт click того же тапа
      * уже по новому дому: глушим его (см. clickBlocked в render.js). */
     try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
@@ -1338,26 +1375,32 @@
     var t = L.getTask(state.tasks, taskId);
     if (!t || t.deleted) return;
     var name = String(t.title || '').trim();
+    var kids = deleteBranchN(t);
+    var extra = kids > 0 ? ' и вложенных (' + kids + ')' : '';
     if (!name) {
-      mutate(function () {
-        L.removeTask(state.tasks, taskId);
-        ensureStarter();
-      }, 'delete');
+      if (kids > 0) {
+        askConfirm('Удалить пустую строку' + extra + '? Отменить можно стрелкой ↩.').then(function (ok) {
+          if (!ok || !state) return;
+          removeTaskBranch(taskId);
+          try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
+          lastAction = 'ветка удалена';
+          renderStatus();
+        });
+        return;
+      }
+      removeTaskBranch(taskId);
       try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
       lastAction = 'строка удалена';
       renderStatus();
       return;
     }
-    askConfirm('Удалить задачу «' + name.slice(0, 80) + '»? Отменить можно стрелкой ↩.').then(function (ok) {
+    askConfirm('Удалить задачу «' + name.slice(0, 80) + '»' + extra + '? Отменить можно стрелкой ↩.').then(function (ok) {
       if (!ok || !state) return;
-      mutate(function () {
-        L.removeTask(state.tasks, taskId);
-        ensureStarter();
-      }, 'delete');
+      removeTaskBranch(taskId);
       /* Модалка подтверждения съела исходный тап (нового click уже не
        * будет), но глушим на всякий случай — строка перестроена. */
       try { window._ebUIClickBlocked = Date.now() + 400; } catch (x) {}
-      lastAction = 'задача удалена';
+      lastAction = kids > 0 ? 'ветка удалена' : 'задача удалена';
       renderStatus();
     });
   }
