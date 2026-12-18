@@ -1525,6 +1525,30 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(/contains\('tinput'\)[\s\S]{0,80}stopEditHold\(\)/.test(rendSrc),
       'новый фокус на задаче не снимает старое удержание');
   });
+  it('v283: проба readOnly — кнопка «ТЕСТ IME» и логи rt:', () => {
+    /* Временная проба на Honor: кнопка в шапке только при открытой
+     * клавиатуре; на своём pointerdown не даёт фокусу уйти, ставит
+     * readOnly активному .tinput и через 500 мс снимает; события
+     * rt:* пишутся в кольцо «Позиция:». Обычные тапы не перехвачены. */
+    assert.ok(rendSrc.includes("b.textContent = 'ТЕСТ IME'") &&
+      rendSrc.includes('function kbTestRun'),
+      'нет пробной кнопки readOnly');
+    assert.ok(/function kbTestRun[\s\S]{0,1200}ae\.readOnly = true[\s\S]{0,900}ae\.readOnly = false/.test(rendSrc),
+      'проба не ставит/не снимает readOnly');
+    assert.ok(/b\.addEventListener\('pointerdown', onDown\)[\s\S]{0,160}preventDefault/.test(rendSrc) ||
+      /function onDown\(e\)[\s\S]{0,160}preventDefault/.test(rendSrc),
+      'кнопка пробы не гасит blur на pointerdown');
+    assert.ok(/epLog\('open'\);\s*\n\s*showKbTestBtn\(\)/.test(rendSrc) &&
+      /epLog\('close to=' \+ editScrollY\);\s*\n\s*restoreEditScroll\(\);\s*\n\s*hideKbTestBtn\(\)/.test(rendSrc),
+      'кнопка пробы не показывается/прячется по клавиатуре');
+    assert.ok(rendSrc.includes("kbTestLog('rt:s'") &&
+      rendSrc.includes("kbTestLog('rt:on'") &&
+      rendSrc.includes("kbTestLog('rt:off'") &&
+      rendSrc.includes("kbTestLog('rt:900'"),
+      'нет логов пробы rt:*');
+    assert.ok(diagSrc.includes('ep.length - 20'),
+      'диагностика не печатает 20 записей пробы');
+  });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
     assert.ok(syncSrc.includes('normalizeTasks'), 'нет normalizeTasks в sync');
@@ -1569,9 +1593,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v282 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v282'/.test(appSrc), 'APP_VERSION не v282');
-    assert.ok(/CACHE\s*=\s*'extbrain-v282'/.test(swSrc), 'CACHE не extbrain-v282');
+  it('APP_VERSION и CACHE — v283 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v283'/.test(appSrc), 'APP_VERSION не v283');
+    assert.ok(/CACHE\s*=\s*'extbrain-v283'/.test(swSrc), 'CACHE не extbrain-v283');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

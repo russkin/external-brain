@@ -1007,6 +1007,82 @@ function epLog(s) {
   } catch (x) {}
 }
 
+/* v283 (ВРЕМЕННАЯ ПРОБА, выпилить после замера): проверка трюка
+ * readOnly на Honor — закрывает ли Android клавиатуру без потери
+ * фокуса. Кнопка в шапке видна только при открытой клавиатуре;
+ * обычные тапы мимо не перехватываются. */
+var kbTestBtn = null;
+var kbTestRunning = false;
+
+function kbTestLog(tag, ae) {
+  try {
+    var vv = window.visualViewport;
+    var act = document.activeElement;
+    epLog(tag + ':act=' + (act === ae ? 1 : 0) + ',y=' +
+      Math.round(window.pageYOffset || 0) + ',h=' +
+      Math.round(vv ? (vv.height || 0) : 0) + ',ro=' +
+      (ae && ae.readOnly ? 1 : 0));
+  } catch (x) {}
+}
+
+function kbTestRun() {
+  if (kbTestRunning) return;
+  var ae = document.activeElement;
+  if (!ae || !ae.classList || !ae.classList.contains('tinput')) {
+    epLog('rt:noact=' + (ae && ae.tagName ? ae.tagName : '?'));
+    return;
+  }
+  kbTestRunning = true;
+  kbTestLog('rt:s', ae);
+  try { ae.readOnly = true; } catch (x) {}
+  kbTestLog('rt:on', ae);
+  setTimeout(function () {
+    kbTestLog('rt:150', ae);
+  }, 150);
+  setTimeout(function () {
+    try { ae.readOnly = false; } catch (x) {}
+    kbTestLog('rt:off', ae);
+  }, 500);
+  setTimeout(function () {
+    kbTestLog('rt:900', ae);
+    kbTestRunning = false;
+  }, 900);
+}
+
+function ensureKbTestBtn() {
+  if (kbTestBtn) return kbTestBtn;
+  var row = null;
+  try { row = document.getElementById('titleRow'); } catch (x) { row = null; }
+  if (!row) return null;
+  var b = document.createElement('button');
+  b.id = 'kbTestBtn';
+  b.type = 'button';
+  b.textContent = 'ТЕСТ IME';
+  b.style.cssText = 'display:none;padding:2px 6px;font-size:11px;' +
+    'border:1px solid #c09;background:#ffe6f7;color:#909;border-radius:6px;';
+  function onDown(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (e && e.stopPropagation) e.stopPropagation();
+    kbTestRun();
+  }
+  b.addEventListener('pointerdown', onDown);
+  b.addEventListener('mousedown', function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+  });
+  row.appendChild(b);
+  kbTestBtn = b;
+  return b;
+}
+
+function showKbTestBtn() {
+  var b = ensureKbTestBtn();
+  if (b) b.style.display = '';
+}
+
+function hideKbTestBtn() {
+  if (kbTestBtn) kbTestBtn.style.display = 'none';
+}
+
 function stopEditHold() {
   editHoldY = null;
   if (editHoldTimer) {
@@ -1111,6 +1187,7 @@ function onVvResizeEdit() {
         editCloseSeen = false;
         stopEditHold();
         epLog('open');
+        showKbTestBtn();
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
         setTimeout(function () { trackEditScroll(true); }, 300);
@@ -1120,6 +1197,7 @@ function onVvResizeEdit() {
       editCloseSeen = true;
       epLog('close to=' + editScrollY);
       restoreEditScroll();
+      hideKbTestBtn();
     }
   } catch (x) {}
 }
