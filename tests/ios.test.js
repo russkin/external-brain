@@ -1410,30 +1410,21 @@ describe('синк: триггеры и протокол', () => {
      * гасит editCloseSeen — откат браузера не перёртывает значение до
      * restore. Слушатель передаёт явный false (Event пришёл бы truthy и
      * попал бы в ветку добра). */
-    assert.ok(rendSrc.includes('!editCloseSeen && isT') &&
-      rendSrc.includes('trackEditScroll(false)'),
-      'запись позиции под гейтом / нет флага слушателя');
+    assert.ok(rendSrc.includes('!editCloseSeen && isT'),
+      'запись позиции под гейтом');
     /* Чужое поле ввода (поиск/план/модалка) обнуляет позицию. */
     assert.ok(rendSrc.includes('editScrollY = null'), 'позиция не сбрасывается у чужого поля');
   });
-  it('v270: телеметрия позиции редактирования — строка «Позиция:» в ⓘ', () => {
-    /* Кольцо в render.js, строка в diagText (оба ключа — одинаковые). */
-    assert.ok(rendSrc.includes('external-brain-editpos-v1') &&
-      rendSrc.includes('function epLog'), 'нет кольца телеметрии в render');
-    assert.ok(diagSrc.includes('external-brain-editpos-v1') &&
-      diagSrc.includes('Позиция: '), 'диагностика не читает кольцо');
-    /* Одна правка = один журнал: кольцо сбрасывается при фокусе на строке. */
-    assert.ok(/contains\('tinput'\)[\s\S]{0,320}removeItem\(EP_KEY\)/.test(rendSrc),
-      'кольцо не сбрасывается при фокусе на строке');
-    /* Хуки: события вьюпорта, открытие/закрытие клавиатуры, запись
-     * позиции, скролл без записи, заходы возврата. */
-    assert.ok(rendSrc.includes("epLog('v:'"), 'нет лога событий вьюпорта');
-    assert.ok(rendSrc.includes("epLog('open')") &&
-      rendSrc.includes("epLog('close to='"),
-      'нет лога открытия/закрытия клавиатуры');
-    assert.ok(rendSrc.includes("'c:' : 't:'"), 'нет лога записи позиции');
-    assert.ok(rendSrc.includes("epLog('s:'"), 'нет лога скролла без записи');
-    assert.ok(rendSrc.includes("epLog('r'"), 'нет лога заходов возврата');
+  it('v286: телеметрия позиции выпилена', () => {
+    assert.ok(!rendSrc.includes('external-brain-editpos-v1') &&
+      !rendSrc.includes('function epLog') &&
+      !rendSrc.includes('EP_KEY'),
+      'кольцо телеметрии осталось в render.js');
+    assert.ok(!diagSrc.includes('Позиция: ') &&
+      !diagSrc.includes('ep.length'),
+      'строка «Позиция:» осталась в диагностике');
+    assert.ok(/removeItem\('external-brain-editpos-v1'\)/.test(diagSrc),
+      'мёртвый ключ телеметрии не чистится');
   });
   it('v271: запись позиции без гейта kbEditOpen — scroll-into-view ловится', () => {
     /* Суть фикса: гейт «только пока kbEditOpen» (v269) пропускал
@@ -1450,14 +1441,8 @@ describe('синк: триггеры и протокол', () => {
       'close не гасит запись до restore');
     assert.ok(/contains\('tinput'\)[\s\S]{0,120}editCloseSeen = false/.test(rendSrc),
       'focusin на строку не сбрасывает editCloseSeen');
-    assert.ok(/epLog\('open'\)/.test(rendSrc) &&
-      /kbEditOpen = true;\s*\n\s*editCloseSeen = false/.test(rendSrc),
+    assert.ok(/kbEditOpen = true;\s*\n\s*editCloseSeen = false/.test(rendSrc),
       'переоткрытие клавиатуры не разрешает запись');
-    /* Телеметрия: vv.offsetTop в событиях вьюпорта и фокуса — на случай,
-     * если прокрутка идёт visual viewport'ом, а не pageYOffset. */
-    assert.ok(/\+ '\/' \+ \(vv\.offsetTop \|\| 0\)\)/.test(rendSrc) &&
-      rendSrc.includes('visualViewport.offsetTop) || 0)'),
-      'нет vv.offsetTop в телеметрии');
   });
   it('v272: позиция = pageYOffset + панорама visualViewport', () => {
     /* Прогон v271: close to=38, r0..r3 38->38 — restore страницу не
@@ -1491,7 +1476,7 @@ describe('синк: триггеры и протокол', () => {
       'позиция обнуляется до последнего захода — тап в body отменяет возврат');
     assert.ok(blk.includes('setTimeout(attempt, 700)'),
       'последний заход возврата потерян');
-    assert.ok(/epLog\('fx'\)[\s\S]{0,120}editScrollY = null;[\s\S]{0,60}editPan = 0;/.test(rendSrc),
+    assert.ok(/stopEditHold\(\);\s*\n\s*editScrollY = null;\s*\n\s*editPan = 0;/.test(rendSrc),
       'переход фокуса в чужое поле больше не обнуляет позицию сразу');
   });
   it('v282: удержание позиции после закрытия — откат гасится сразу', () => {
@@ -1518,7 +1503,7 @@ describe('синк: триггеры и протокол', () => {
       rendSrc.includes("addEventListener('pointerdown', cancelEditHold") &&
       rendSrc.includes("addEventListener('wheel', cancelEditHold"),
       'ручное касание/колесо не снимает удержание');
-    assert.ok(/if \(editScrollY != null\) epLog\('fx'\);\s*\n\s*stopEditHold\(\);/.test(rendSrc),
+    assert.ok(/stopEditHold\(\);\s*\n\s*editScrollY = null;\s*\n\s*editPan = 0;/.test(rendSrc),
       'переход в чужое поле не снимает удержание');
     assert.ok(/kbEditOpen = true;\s*\n\s*editCloseSeen = false;\s*\n\s*stopEditHold\(\);/.test(rendSrc),
       'переоткрытие клавиатуры не снимает удержание');
@@ -1534,9 +1519,6 @@ describe('синк: триггеры и протокол', () => {
       !rendSrc.includes('kbTestLog') && !rendSrc.includes('showKbTestBtn') &&
       !rendSrc.includes('hideKbTestBtn'),
       'проба v283 осталась в render.js');
-    assert.ok(diagSrc.includes('ep.length - 8') &&
-      !diagSrc.includes('ep.length - 20'),
-      'диагностика не вернулась к 8 записям');
     assert.ok(rendSrc.includes('function hideKeyboardKeepFocus') &&
       rendSrc.includes('function kbKeepClear') &&
       rendSrc.includes('function kbKeepProtected'),
@@ -1581,7 +1563,6 @@ describe('синк: триггеры и протокол', () => {
       'нет отложенного снятия фокуса после restore');
     assert.ok(/document\.activeElement === e[\s\S]{0,120}e\.blur\(\)[\s\S]{0,200}editScrollY = null/.test(rendSrc),
       'blur не проверяет активную строку/не чистит позицию');
-    assert.ok(/epLog\('k:blur'\)/.test(rendSrc), 'нет метки k:blur в телеметрии');
     assert.ok(/cancelEditHold\(\) \{ stopEditHold\(\); cancelKbKeepBlur\(\); \}/.test(rendSrc) &&
       /focusin[\s\S]{0,200}cancelKbKeepBlur\(\)/.test(rendSrc) &&
       /kbEditOpen = true;[\s\S]{0,160}cancelKbKeepBlur\(\)/.test(rendSrc),
@@ -1631,9 +1612,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v285 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v285'/.test(appSrc), 'APP_VERSION не v285');
-    assert.ok(/CACHE\s*=\s*'extbrain-v285'/.test(swSrc), 'CACHE не extbrain-v285');
+  it('APP_VERSION и CACHE — v286 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v286'/.test(appSrc), 'APP_VERSION не v286');
+    assert.ok(/CACHE\s*=\s*'extbrain-v286'/.test(swSrc), 'CACHE не extbrain-v286');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

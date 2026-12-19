@@ -983,30 +983,6 @@ var kbEditOpen = false;
 var editCloseSeen = false;
 var vvBaseH = 0;
 
-/* Телеметрия позиции (v270, ВРЕМЕННАЯ — для разбора бага «позиция при
- * закрытии клавиатуры», выпилить по команде): кольцо в localStorage —
- * события вьюпорта, что запомнили, что вернули. Сбрасывается при каждом
- * фокусе на строке (одна правка = один журнал); строку «Позиция:»
- * печатает diagText. Как читать: `v:h/base:k:e/vo` — событие вьюпорта
- * (высота/база/флаг клавиатуры/есть ли позиция/сдвиг visualViewport,
- * v271 — ловит прокрутку не через pageYOffset), `open`/`close` —
- * смена флага, `t:`/`c:` — запись позиции (скролл/добор), `s:` — скролл
- * БЕЗ записи (после close или не по строке, `/k0`), `rN:to->cur`
- * — заход N возврата (целевая → фактическая после scrollTo). */
-var EP_KEY = 'external-brain-editpos-v1';
-var epLastScroll = -1;
-
-function epLog(s) {
-  try {
-    var a = [];
-    try { a = JSON.parse(localStorage.getItem(EP_KEY) || '[]'); } catch (x) { a = []; }
-    if (!Array.isArray(a)) a = [];
-    a.push({ at: Date.now(), s: String(s) });
-    while (a.length > 40) a.shift();
-    localStorage.setItem(EP_KEY, JSON.stringify(a));
-  } catch (x) {}
-}
-
 /* v284: тап мимо редактируемой задачи при открытой клавиатуре ведёт
  * себя как Android «Назад» — клавиатура закрывается, фокус и каретка
  * остаются в строке. Трюк проверен пробой v283 на Honor: readOnly=true
@@ -1070,7 +1046,6 @@ function scheduleKbKeepBlur(el) {
     stopEditHold();
     editScrollY = null;
     editPan = 0;
-    epLog('k:blur');
   }, 1000);
 }
 
@@ -1078,7 +1053,6 @@ function hideKeyboardKeepFocus() {
   if (!kbEditOpen || editScrollY == null) return false;
   var ae = document.activeElement;
   if (!ae || !ae.classList || !ae.classList.contains('tinput')) {
-    epLog('k:noact');
     return false;
   }
   cancelKbKeepBlur();
@@ -1088,18 +1062,12 @@ function hideKeyboardKeepFocus() {
     kbKeepEl = null;
     return false;
   }
-  try {
-    var vv = window.visualViewport;
-    epLog('k:on,y=' + Math.round(window.pageYOffset || 0) + ',h=' +
-      Math.round(vv ? (vv.height || 0) : 0));
-  } catch (x) {}
   /* Страховка: readOnly не спрятал клавиатуру — обычный blur, позицию
    * удержит restore (v282). */
   kbKeepTimer = setTimeout(function () {
     kbKeepTimer = null;
     if (kbKeepEl !== ae) return;
     if (kbEditOpen) {
-      epLog('k:fb');
       try { ae.readOnly = false; } catch (x) {}
       kbKeepEl = null;
       try { ae.blur(); } catch (x) {}
@@ -1181,7 +1149,6 @@ function restoreEditScroll() {
       if (editScrollY !== y) return;
       var cur = window.pageYOffset || 0;
       if (Math.abs(cur - y) > 1) window.scrollTo(0, y);
-      epLog('r' + k + ':' + y + '->' + (window.pageYOffset || 0));
       /* v281: не обнуляем позицию на первом заходе — при тапе мимо
        * (фокус в body) поздний откат браузера ещё впереди, повторные
        * заходы должны его перебить. Чистим только после последнего. */
@@ -1202,11 +1169,10 @@ function restoreEditScroll() {
 /* Записываем позицию с focusin и до закрытия клавиатуры (v271) — так
  * ловится scroll-into-view при открытии (до установки kbEditOpen) и
  * любой скролл во время правки. После close (editCloseSeen) скролл-слушатель
- * пишет в журнал, но НЕ запоминает — откат браузера не перёртывает
- * значение, пока идёт restore. fromTimer — добор settled-позиции после
- * открытия (скролл-слушатель передаёт false). v272: сверху копится
- * панорама vv.offsetTop (vo > 0) — итоговая цель pageYOffset + editPan. */
-function trackEditScroll(fromTimer) {
+ * НЕ запоминает — откат браузера не перёртывает значение, пока идёт
+ * restore. v272: сверху копится панорама vv.offsetTop (vo > 0) — итоговая
+ * цель pageYOffset + editPan. */
+function trackEditScroll() {
   try {
     /* v282: пока идёт удержание, мгновенно возвращаем позицию при
      * любом откате (window scroll или панорама visualViewport). */
@@ -1217,7 +1183,6 @@ function trackEditScroll(fromTimer) {
       if (Math.abs(holdCur - editHoldY) > 1) {
         var holdPage = Math.max(0, editHoldY - hvo);
         try { window.scrollTo(0, holdPage); } catch (x2) {}
-        epLog('h:' + holdCur + '->' + (window.pageYOffset || 0));
       }
     }
     if (editScrollY == null) return;
@@ -1230,14 +1195,7 @@ function trackEditScroll(fromTimer) {
     var ae = document.activeElement;
     var isT = !!(ae && ae.classList && ae.classList.contains('tinput'));
     if (!editCloseSeen && isT) {
-      if (y !== editScrollY) {
-        editScrollY = y;
-        epLog((fromTimer ? 'c:' : 't:') + (window.pageYOffset || 0) +
-          '+' + editPan);
-      }
-    } else if (!fromTimer && y !== epLastScroll) {
-      epLastScroll = y;
-      epLog('s:' + y + (kbEditOpen ? '' : '/k0'));
+      if (y !== editScrollY) editScrollY = y;
     }
   } catch (x) {}
 }
@@ -1251,8 +1209,6 @@ function onVvResizeEdit() {
     /* База — высота закрытого вьюпорта (high-water): при закрытой
      * клавиатуре текущая высота её не меньше, при открытой — не растёт. */
     if (h > vvBaseH) vvBaseH = h;
-    epLog('v:' + h + '/' + vvBaseH + ':' + (kbEditOpen ? 1 : 0) +
-      ':' + (editScrollY == null ? 0 : 1) + '/' + (vv.offsetTop || 0));
     if (editScrollY == null || !(vvBaseH > 0)) return;
     if (h < vvBaseH - 80) {
       if (!kbEditOpen) {
@@ -1260,15 +1216,13 @@ function onVvResizeEdit() {
         editCloseSeen = false;
         stopEditHold();
         cancelKbKeepBlur();
-        epLog('open');
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
-        setTimeout(function () { trackEditScroll(true); }, 300);
+        setTimeout(function () { trackEditScroll(); }, 300);
       }
     } else if (kbEditOpen) {
       kbEditOpen = false;
       editCloseSeen = true;
-      epLog('close to=' + editScrollY);
       var keepEl = kbKeepEl;
       restoreEditScroll();
       kbKeepClear();
@@ -1368,7 +1322,7 @@ function init(ctx) {
         /* v272: панорама vv (открытие/сброс при закрытии клавиатуры)
          * не шлёт window scroll — слушаем и её. */
         window.visualViewport.addEventListener('scroll',
-          function () { trackEditScroll(false); });
+          function () { trackEditScroll(); });
       }
       /* v284: тап мимо с сохранением фокуса (как «Назад»). Pointer-события
        * на документе: тап без сдвига гасит клавиатуру через readOnly,
@@ -1383,9 +1337,7 @@ function init(ctx) {
         document.addEventListener('pointermove', onKbTapMove, true);
         document.addEventListener('pointerup', onKbTapUp, true);
       }
-      /* Слушатель передаёт явный флаг: события scroll приходят с Event
-       * (truthy) — без обёртки ветка добра приняла бы его за таймер. */
-      window.addEventListener('scroll', function () { trackEditScroll(false); }, true);
+      window.addEventListener('scroll', function () { trackEditScroll(); }, true);
       document.addEventListener('focusin', function (e) {
         try {
           cancelKbKeepBlur();
@@ -1395,24 +1347,17 @@ function init(ctx) {
             stopEditHold();
             editScrollY = window.pageYOffset || 0;
             editCloseSeen = false;
-            /* Телеметрия (v270): одна правка = один журнал —
-             * кольцо сбрасываем при каждом фокусе на строке. */
-            try { localStorage.removeItem(EP_KEY); } catch (x) {}
-            epLastScroll = -1;
             /* v272: панорама уже открыта (переключение полей) —
              * составная позиция с первого кадра. */
             editPan = (window.visualViewport &&
               window.visualViewport.offsetTop) || 0;
             editScrollY += editPan;
-            epLog('f:' + (window.pageYOffset || 0) + '/' +
-              ((window.visualViewport && window.visualViewport.offsetTop) || 0));
             /* База закрытого вьюпорта: при уже открытой клавиатуре
              * (переключение полей) текущая высота меньше — не трогаем. */
             var evv = window.visualViewport;
             var eh = evv ? (evv.height || 0) : 0;
             if (eh > vvBaseH) vvBaseH = eh;
           } else {
-            if (editScrollY != null) epLog('fx');
             stopEditHold();
             editScrollY = null;
             editPan = 0;
