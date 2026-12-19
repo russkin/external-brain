@@ -85,19 +85,29 @@ function expCaret(inp, fmt, n) {
   try { inp.setSelectionRange(np, np); } catch (x) {}
 }
 
+function closeGearMenu() {
+  var gear = el('gearMenu');
+  if (gear) gear.classList.remove('open');
+  var bm = el('backupMenu');
+  if (bm) bm.classList.remove('open');
+  var cm = el('cleanupMenu');
+  if (cm) cm.classList.remove('open');
+  var sm = el('shareMenu');
+  if (sm) sm.classList.remove('open');
+}
+
 function init(ctx) {
   C = ctx;
   ctx.on('gearBtn', 'click', function () {
     var gear = el('gearMenu');
     if (gear) gear.classList.toggle('open');
-    if (gear && !gear.classList.contains('open')) {
-      var bm = el('backupMenu');
-      if (bm) bm.classList.remove('open');
-      var cm = el('cleanupMenu');
-      if (cm) cm.classList.remove('open');
-      var sm = el('shareMenu');
-      if (sm) sm.classList.remove('open');
-    }
+    if (gear && !gear.classList.contains('open')) closeGearMenu();
+  });
+  ctx.on('gearMenu', 'click', function (e) {
+    var t = e && e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#backupBtn, #cleanupBtn, #shareMenuBtn')) return;
+    if (t.closest('button, a')) closeGearMenu();
   });
   /* Подменю «Резервная копия»: три пункта-копии в одном. */
   ctx.on('backupBtn', 'click', function () {

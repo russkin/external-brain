@@ -1102,6 +1102,23 @@ describe('логика вызывается с state.tasks', () => {
       assert.ok(html.includes('id="' + sid + '"'), 'нет ' + sid);
     }
   });
+  it('v287: выбор пункта в меню ⚙ закрывает меню', () => {
+    assert.ok(settingsSrc.includes('function closeGearMenu'),
+      'нет общей функции закрытия меню');
+    var iC = settingsSrc.indexOf('function closeGearMenu');
+    var cBody = settingsSrc.slice(iC, settingsSrc.indexOf('function init'));
+    for (const mid of ["el('gearMenu')", "el('backupMenu')", "el('cleanupMenu')", "el('shareMenu')"]) {
+      assert.ok(cBody.includes(mid), 'closeGearMenu не гасит ' + mid);
+    }
+    assert.ok(/on\('gearBtn'[\s\S]{0,220}closeGearMenu\(\)/.test(settingsSrc),
+      'закрытие меню по ⚙ не гасит подменю');
+    var iM = settingsSrc.indexOf("on('gearMenu', 'click'");
+    var mBody = settingsSrc.slice(iM, iM + 400);
+    assert.ok(iM >= 0 && mBody.includes("closest('#backupBtn, #cleanupBtn, #shareMenuBtn')"),
+      'делегат не отличает заголовки подменю от пунктов');
+    assert.ok(mBody.includes("t.closest('button, a')") && mBody.includes('closeGearMenu()'),
+      'выбор пункта меню не закрывает меню');
+  });
   it('очистка сгруппирована в подменю: выполненные + сжатие могил', () => {
     assert.ok(html.includes('id="cleanupBtn"') && html.includes('id="cleanupMenu"') &&
       html.includes('id="purgeBtn"'),
@@ -1612,9 +1629,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v286 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v286'/.test(appSrc), 'APP_VERSION не v286');
-    assert.ok(/CACHE\s*=\s*'extbrain-v286'/.test(swSrc), 'CACHE не extbrain-v286');
+  it('APP_VERSION и CACHE — v287 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v287'/.test(appSrc), 'APP_VERSION не v287');
+    assert.ok(/CACHE\s*=\s*'extbrain-v287'/.test(swSrc), 'CACHE не extbrain-v287');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
@@ -1746,8 +1763,8 @@ describe('v245: поделиться папкой (FR-104)', () => {
     assert.ok(html.includes('#shareFolderBox { display: none;'),
       'окно папки скрыто по умолчанию');
     /* Закрытие меню прячет и подменю — как backup/cleanup. */
-    var iG = settingsSrc.indexOf("on('gearBtn'");
-    var gBody = settingsSrc.slice(iG, settingsSrc.indexOf('on(\'backupBtn\''));
+    var iG = settingsSrc.indexOf('function closeGearMenu');
+    var gBody = settingsSrc.slice(iG, settingsSrc.indexOf("on('backupBtn'"));
     assert.ok(gBody.includes("el('shareMenu')"),
       'закрытие меню не прячет подменю «Поделиться»');
     /* Токен/настройки не трогаем: флагов меток и папки в storage нет. */
