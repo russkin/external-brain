@@ -1102,6 +1102,24 @@ describe('логика вызывается с state.tasks', () => {
       assert.ok(html.includes('id="' + sid + '"'), 'нет ' + sid);
     }
   });
+  it('v288: тактильная отдача при перетаскивании — пересечение и посадка', () => {
+    assert.ok(/var HAPTIC_CROSS_MS = 10;[\s\S]{0,120}var HAPTIC_LAND_MS = 24;/.test(gestSrc),
+      'нет длительностей импульсов');
+    assert.ok(/function haptic\(ms\)[\s\S]{0,320}typeof navigator\.vibrate === 'function'[\s\S]{0,120}navigator\.vibrate\(ms\)/.test(gestSrc),
+      'нет безопасного вызова navigator.vibrate');
+    var iU = gestSrc.indexOf('function updateHole');
+    var uBody = gestSrc.slice(iU, gestSrc.indexOf('function edgeTick', iU));
+    assert.ok(/if \(advanced\) haptic\(HAPTIC_CROSS_MS\)/.test(uBody),
+      'пересечение промежуточной строки не вибрирует');
+    var iF = gestSrc.indexOf('function finish');
+    var fBody = gestSrc.slice(iF, gestSrc.indexOf("grip.addEventListener('pointerup', finish)", iF));
+    assert.ok(/var vertical = mode === 'vertical'/.test(fBody),
+      'посадка не отличает вертикальный drag');
+    assert.ok(/dropMargins\(div, kids\);[\s\S]{0,80}if \(vertical\) haptic\(HAPTIC_LAND_MS\)/.test(fBody),
+      'посадка на место не вибрирует');
+    assert.ok(fBody.indexOf('if (vertical) haptic') > fBody.indexOf("mode === 'indent'"),
+      'вибрация срабатывает до возврата indent-ветки');
+  });
   it('v287: выбор пункта в меню ⚙ закрывает меню', () => {
     assert.ok(settingsSrc.includes('function closeGearMenu'),
       'нет общей функции закрытия меню');
@@ -1629,9 +1647,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v287 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v287'/.test(appSrc), 'APP_VERSION не v287');
-    assert.ok(/CACHE\s*=\s*'extbrain-v287'/.test(swSrc), 'CACHE не extbrain-v287');
+  it('APP_VERSION и CACHE — v288 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v288'/.test(appSrc), 'APP_VERSION не v288');
+    assert.ok(/CACHE\s*=\s*'extbrain-v288'/.test(swSrc), 'CACHE не extbrain-v288');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

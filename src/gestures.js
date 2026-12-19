@@ -24,6 +24,17 @@
 
 function el(id) { return document.getElementById(id); }
 
+/* Тактильная отдача (Vibration API): пересечение промежуточной строки
+ * и посадка на место. На iOS navigator.vibrate нет — молча ничего. */
+var HAPTIC_CROSS_MS = 10;
+var HAPTIC_LAND_MS = 24;
+function haptic(ms) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator &&
+        typeof navigator.vibrate === 'function') navigator.vibrate(ms);
+  } catch (x) {}
+}
+
 /* Виден ли ряд в потоке: свёрнутые дети прячутся КЛАССОМ collapsed-kid
  * (index.html), а не инлайн-стилем — проверка только style.display их
  * не видит и считает занимающими место (дыра плывёт вверх по мере
@@ -568,6 +579,7 @@ function wireLineDrag(div, grip, inp) {
       if (dt < boxTop + pv.off + pv.h - PEN) { phi--; setHole(phi); advanced = true; }
       else break;
     }
+    if (advanced) haptic(HAPTIC_CROSS_MS);
     return advanced;
   }
   function edgeTick() {
@@ -992,6 +1004,7 @@ function wireLineDrag(div, grip, inp) {
       }
       return;
     }
+    var vertical = mode === 'vertical';
     mode = null;
     var box = boxOf(div);
     var firstTop = null;
@@ -1088,6 +1101,7 @@ function wireLineDrag(div, grip, inp) {
       /* Итоговый отступ — в этом же кадре, без ожидания render:
        * строка и дети встают сразу на место алгоритма. */
       dropMargins(div, kids);
+      if (vertical) haptic(HAPTIC_LAND_MS);
     }
     div.classList.remove('dragging');
     /* Мягкая посадка: строка и соседи доезжают 200мс, затем сохраняем. */
