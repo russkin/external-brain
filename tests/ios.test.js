@@ -1398,7 +1398,7 @@ describe('синк: триггеры и протокол', () => {
       'старый отсев vv/ih остался — на resizes-content не работает');
     assert.ok(rendSrc.includes('kbEditOpen'), 'нет флага открытой клавиатуры');
     assert.ok(/h < \w+ - \d+/.test(rendSrc), 'открытие клавиатуры не меряется');
-    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,120}restoreEditScroll\(\)/.test(rendSrc),
+    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,220}restoreEditScroll\(\)/.test(rendSrc),
       'возврат к базе не вызывает restoreEditScroll');
     /* Возврат — несколько заходов, обгоняем позднюю прокрутку браузера. */
     assert.ok(rendSrc.includes('setTimeout(attempt, 150)') &&
@@ -1558,8 +1558,34 @@ describe('синк: триггеры и протокол', () => {
     assert.ok(/function onKbTapMove[\s\S]{0,300}> 10[\s\S]{0,100}kbTapMoved = true/.test(rendSrc) &&
       /function onKbTapUp[\s\S]{0,500}if \(moved\) return;[\s\S]{0,100}hideKeyboardKeepFocus\(\)/.test(rendSrc),
       'свайп/скролл не отсекается от тапа');
-    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,180}restoreEditScroll\(\);\s*\n\s*kbKeepClear\(\)/.test(rendSrc),
+    assert.ok(/else if \(kbEditOpen\)[\s\S]{0,260}restoreEditScroll\(\);[\s\S]{0,120}kbKeepClear\(\)/.test(rendSrc),
       'закрытие клавиатуры не снимает readOnly');
+  });
+  it('v285: тап по grip не прыгает; после возврата позиции фокус снимается', () => {
+    /* v284: тап по .grip исключён из перехвата, но старый finish держал
+     * pinScroll на offset открытой клавиатуры и blur'ил сразу — restore
+     * 0/150/400 гасился пином, а на 700 мс прыгал на место. v285: на
+     * тапе пин снимается сразу, клавиатура гасится через keepFocusClose
+     * (readOnly), а после restore (1 с) фокус снимается. */
+    assert.ok(gestSrc.includes('isTap') &&
+      gestSrc.includes('C.keepFocusClose') &&
+      /if \(isTap \|\| !didBlur\) unpinScroll\(\); else unpinScroll\(500\)/.test(gestSrc),
+      'тап по grip всё ещё держит пин/делает blur до restore');
+    assert.ok(/keepFocusClose: function \(\)[\s\S]{0,260}hideKeyboardKeepFocus/.test(appSrc),
+      'жестам не отдан keepFocusClose');
+    assert.ok(/hideKeyboardKeepFocus: hideKeyboardKeepFocus/.test(rendSrc),
+      'render не экспортирует hideKeyboardKeepFocus');
+    assert.ok(rendSrc.includes('function scheduleKbKeepBlur') &&
+      rendSrc.includes('function cancelKbKeepBlur') &&
+      /scheduleKbKeepBlur[\s\S]{0,700}setTimeout\(function \(\)[\s\S]{0,300}\}, 1000\)/.test(rendSrc),
+      'нет отложенного снятия фокуса после restore');
+    assert.ok(/document\.activeElement === e[\s\S]{0,120}e\.blur\(\)[\s\S]{0,200}editScrollY = null/.test(rendSrc),
+      'blur не проверяет активную строку/не чистит позицию');
+    assert.ok(/epLog\('k:blur'\)/.test(rendSrc), 'нет метки k:blur в телеметрии');
+    assert.ok(/cancelEditHold\(\) \{ stopEditHold\(\); cancelKbKeepBlur\(\); \}/.test(rendSrc) &&
+      /focusin[\s\S]{0,200}cancelKbKeepBlur\(\)/.test(rendSrc) &&
+      /kbEditOpen = true;[\s\S]{0,160}cancelKbKeepBlur\(\)/.test(rendSrc),
+      'отложенный blur не отменяется при новом касании/фокусе/клавиатуре');
   });
   it('sync.js: LWW по задачам, no-store, ретраи 409/422', () => {
     assert.ok(syncSrc.includes('mergeTasks'), 'нет mergeTasks в sync');
@@ -1605,9 +1631,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v284 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v284'/.test(appSrc), 'APP_VERSION не v284');
-    assert.ok(/CACHE\s*=\s*'extbrain-v284'/.test(swSrc), 'CACHE не extbrain-v284');
+  it('APP_VERSION и CACHE — v285 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v285'/.test(appSrc), 'APP_VERSION не v285');
+    assert.ok(/CACHE\s*=\s*'extbrain-v285'/.test(swSrc), 'CACHE не extbrain-v285');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

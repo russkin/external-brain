@@ -1041,18 +1041,52 @@ function kbKeepClear() {
   }
 }
 
+var kbBlurTimer = null;
+var kbBlurEl = null;
+
+function cancelKbKeepBlur() {
+  if (kbBlurTimer) {
+    try { clearTimeout(kbBlurTimer); } catch (x) {}
+    kbBlurTimer = null;
+  }
+  kbBlurEl = null;
+}
+
+/* v285: после возврата позиции (заходы 0/150/400/700 и удержание ~1 с)
+ * снимаем фокус с задачи — тап мимо не оставляет каретку в поле. */
+function scheduleKbKeepBlur(el) {
+  if (!el) return;
+  cancelKbKeepBlur();
+  kbBlurEl = el;
+  kbBlurTimer = setTimeout(function () {
+    kbBlurTimer = null;
+    var e = kbBlurEl;
+    kbBlurEl = null;
+    if (!e) return;
+    if (kbEditOpen) return;
+    try {
+      if (document.activeElement === e && e.blur) e.blur();
+    } catch (x) {}
+    stopEditHold();
+    editScrollY = null;
+    editPan = 0;
+    epLog('k:blur');
+  }, 1000);
+}
+
 function hideKeyboardKeepFocus() {
-  if (!kbEditOpen || editScrollY == null) return;
+  if (!kbEditOpen || editScrollY == null) return false;
   var ae = document.activeElement;
   if (!ae || !ae.classList || !ae.classList.contains('tinput')) {
     epLog('k:noact');
-    return;
+    return false;
   }
+  cancelKbKeepBlur();
   kbKeepClear();
   kbKeepEl = ae;
   try { ae.readOnly = true; } catch (x) {
     kbKeepEl = null;
-    return;
+    return false;
   }
   try {
     var vv = window.visualViewport;
@@ -1074,6 +1108,7 @@ function hideKeyboardKeepFocus() {
       kbKeepEl = null;
     }
   }, 300);
+  return true;
 }
 
 function onKbTapDown(e) {
@@ -1224,6 +1259,7 @@ function onVvResizeEdit() {
         kbEditOpen = true;
         editCloseSeen = false;
         stopEditHold();
+        cancelKbKeepBlur();
         epLog('open');
         /* Нативный скролл «в вид» может прийти позже resize —
          * добираем settled-позицию. */
@@ -1233,8 +1269,10 @@ function onVvResizeEdit() {
       kbEditOpen = false;
       editCloseSeen = true;
       epLog('close to=' + editScrollY);
+      var keepEl = kbKeepEl;
       restoreEditScroll();
       kbKeepClear();
+      if (keepEl) scheduleKbKeepBlur(keepEl);
     }
   } catch (x) {}
 }
@@ -1350,6 +1388,7 @@ function init(ctx) {
       window.addEventListener('scroll', function () { trackEditScroll(false); }, true);
       document.addEventListener('focusin', function (e) {
         try {
+          cancelKbKeepBlur();
           var t = e && e.target;
           if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
           if (t.classList && t.classList.contains('tinput')) {
@@ -1382,7 +1421,7 @@ function init(ctx) {
       });
       /* v282: ручное касание/колесо после закрытия клавиатуры снимает
        * удержание — пользователь может свободно прокручивать список. */
-      function cancelEditHold() { stopEditHold(); }
+      function cancelEditHold() { stopEditHold(); cancelKbKeepBlur(); }
       try {
         document.addEventListener('touchstart', cancelEditHold, { passive: true });
         document.addEventListener('pointerdown', cancelEditHold);
@@ -1432,7 +1471,8 @@ var api = {
   autosize: autosize,
   fitChipRow: fitChipRow,
   updateDurchip: updateDurchip,
-  refreshDurchips: refreshDurchips
+  refreshDurchips: refreshDurchips,
+  hideKeyboardKeepFocus: hideKeyboardKeepFocus
 };
 
 if (typeof module !== 'undefined' && module.exports) {

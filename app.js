@@ -4,7 +4,7 @@
 'use strict';
 
 (function () {
-  var APP_VERSION = 'v284';
+  var APP_VERSION = 'v285';
   var INDENT_STEP = 28;
   var LINES_GAP = 8;
   var COLLAPSED_KEY = 'external-brain-collapsed-v1';
@@ -2864,6 +2864,12 @@
       saveCollapsed: saveCollapsed,
       hasLiveKids: hasLiveKids,
       toggleCollapse: toggleCollapse,
+      keepFocusClose: function () {
+        if (window.EBRender && window.EBRender.hideKeyboardKeepFocus) {
+          return window.EBRender.hideKeyboardKeepFocus();
+        }
+        return false;
+      },
       toggleDoneNow: toggleDoneNow,
       openDuration: openDuration,
       openPlanDate: openPlanDate,

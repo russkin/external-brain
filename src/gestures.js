@@ -904,13 +904,23 @@ function wireLineDrag(div, grip, inp) {
     keepFocus = false;
     var aeEnd = document.activeElement;
     var didBlur = false;
-    if (!(kf && mode === 'indent') && aeEnd && aeEnd.blur &&
+    var isTap = !!(mode === null && e && e.type === 'pointerup');
+    var kept = false;
+    /* v285: тап по точкам/треугольнику — тоже «мимо», а не blur:
+     * readOnly гасит клавиатуру без потери фокуса и без отката позиции.
+     * Пин на тапе снимаем сразу — иначе он полсекунды держит старый
+     * offset (клавиатура открыта) и restore «прыгает» на 700 мс. */
+    if (isTap && aeEnd && aeEnd.classList &&
+        aeEnd.classList.contains('tinput') && C.keepFocusClose) {
+      try { kept = !!C.keepFocusClose(); } catch (x) { kept = false; }
+    }
+    if (!kept && !(kf && mode === 'indent') && aeEnd && aeEnd.blur &&
         (aeEnd.tagName === 'TEXTAREA' || aeEnd.tagName === 'INPUT')) {
       try { aeEnd.blur(); didBlur = true; } catch (x) {}
     }
     /* Закрытие клавиатуры двигает страницу уже ПОСЛЕ жеста:
-     * держим пин ещё полсекунды, чтобы итог не дёргался. */
-    if (didBlur) unpinScroll(500); else unpinScroll();
+     * у drag'а держим пин ещё полсекунды, у тапа — не держим вовсе. */
+    if (isTap || !didBlur) unpinScroll(); else unpinScroll(500);
     dragSc = null;
     /* Тап по многоточию родителя (без движения): свернуть/развернуть детей. */
     if (mode === null && e && e.type === 'pointerup') {
