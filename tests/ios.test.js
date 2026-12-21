@@ -1156,6 +1156,32 @@ describe('логика вызывается с state.tasks', () => {
     assert.ok(iIns !== -1 && iRm > iIns,
       'класс dragging должен сниматься после возврата строки в поток — высота восстанавливается');
   });
+  it('v291: дыра схлопывается до строки, палец и центр остаются на месте', () => {
+    var iS = gestSrc.indexOf('function startVertical');
+    var sBody = gestSrc.slice(iS, gestSrc.indexOf("grip.addEventListener('pointerdown'", iS));
+    assert.ok(sBody.indexOf("div.classList.add('dragging')") > -1 &&
+      sBody.indexOf("div.classList.add('dragging')") < sBody.indexOf('getBoundingClientRect().height || h'),
+      'схлопнутая высота меряется до класса dragging');
+    assert.ok(/var ghostShift = \(h - ch\) \/ 2/.test(sBody),
+      'нет сдвига призрака к центру после схлопывания');
+    assert.ok(/pinSet\(sc0 - ghostShift\)/.test(sBody) && sBody.includes('scrollShift = applied'),
+      'страница не опускается на половину разницы высот');
+    assert.ok(sBody.includes('grabDy -= applied'),
+      'палец не удерживается на том же месте после сдвига страницы');
+    assert.ok(/holeShift = ch \+ LINES_GAP/.test(sBody),
+      'дыра не схлопывается до одной строки');
+    var iR = gestSrc.indexOf('function restoreDragScroll');
+    var rBody = gestSrc.slice(iR, gestSrc.indexOf('function updateHole', iR));
+    assert.ok(/pinSet\(pinGet\(\) \+ sh\)/.test(rBody) && /pinY = pinGet\(\)/.test(rBody),
+      'временный сдвиг страницы не возвращается с обновлением пина');
+    var iF = gestSrc.indexOf('function finish');
+    var fBody = gestSrc.slice(iF, gestSrc.indexOf("grip.addEventListener('pointerup', finish)", iF));
+    var iRest = fBody.indexOf('restoreDragScroll()');
+    assert.ok(iRest > -1 && iRest < fBody.indexOf('var firstTop'),
+      'скролл возвращается не до замеров посадки');
+    assert.ok(iRest < fBody.indexOf('dragSc = null'),
+      'скролл возвращается после сброса скроллера жеста');
+  });
   it('v287: выбор пункта в меню ⚙ закрывает меню', () => {
     assert.ok(settingsSrc.includes('function closeGearMenu'),
       'нет общей функции закрытия меню');
@@ -1683,9 +1709,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v290 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v290'/.test(appSrc), 'APP_VERSION не v290');
-    assert.ok(/CACHE\s*=\s*'extbrain-v290'/.test(swSrc), 'CACHE не extbrain-v290');
+  it('APP_VERSION и CACHE — v291 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v291'/.test(appSrc), 'APP_VERSION не v291');
+    assert.ok(/CACHE\s*=\s*'extbrain-v291'/.test(swSrc), 'CACHE не extbrain-v291');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */

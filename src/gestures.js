@@ -545,6 +545,9 @@ function dropMargins(row, kidRows) {
 function wireLineDrag(div, grip, inp) {
   var state = C.getState();
   var pid = null, grabDy = 0, divH = 0, holeH = 0, holeShift = 0, x0 = 0, y0 = 0;
+  /* v291: сколько пикселей страница прокручена вверх на старте переноса,
+   * чтобы схлопнутая дыра совпала с призраком. На финише возвращаем. */
+  var scrollShift = 0;
   /* Автопрокрутка у краёв — по таймеру: стоящий палец pointermove не шлёт,
    * и прокрутка только по движению глохла после пары рывков. dragSc —
    * скроллер жеста (null — окно; #planScroll у страницы плана, v200). */
@@ -557,6 +560,19 @@ function wireLineDrag(div, grip, inp) {
   function stopEdge() {
     if (edgeTimer) { try { clearInterval(edgeTimer); } catch (x) {} }
     edgeTimer = null;
+  }
+  /* v291: временный сдвиг страницы на старте переноса возвращаем ДО
+   * замеров посадки: призрак и строки должны стартовать в честных
+   * координатах, иначе FLIP поедет от сдвинутого вида. Пин держим на
+   * новом месте, иначе onPinScroll вернёт старый offset. */
+  function restoreDragScroll() {
+    if (!scrollShift) return;
+    var sh = scrollShift;
+    scrollShift = 0;
+    try {
+      pinSet(pinGet() + sh);
+      if (pinY != null) pinY = pinGet();
+    } catch (x) {}
   }
   /* Пересчёт дыры по координате пальца: живой верх коробки + замороженные
    * оффсеты. Вынесено отдельно, чтобы тик автопрокрутки двигал дыру вслед
@@ -716,6 +732,7 @@ function wireLineDrag(div, grip, inp) {
     var box = boxOf(div);
     if (!box) return;
     mode = 'vertical';
+    scrollShift = 0;
     /* Высота контейнера фиксируется: вынутая из потока строка ужмёт
      * документ на кадр, браузер клампнет скролл вверх — и не вернёт.
      * Меряем до любых изменений, снимаем на финише (там высоты те же). */
@@ -765,6 +782,8 @@ function wireLineDrag(div, grip, inp) {
     /* Замороженный покой (как в присланном алгоритме): каркас из строк
      * (без тянущейся и спрятанных детей) с оффсетами за один проход.
      * Дыра = блок + съеденные потоком зазоры, чтобы захват не дёргал список. */
+    /* v291: дыра тоже схлопывается до одной строки. Старый расчёт —
+     * запасной, если замер схлопнутой высоты не удался. */
     holeShift = holeH + (visKids + 1) * LINES_GAP;
     fr = [];
     frSh = [];
@@ -799,6 +818,32 @@ function wireLineDrag(div, grip, inp) {
     div.classList.remove('swiped');
     div._swOpen = false;
     box.classList.add('drag-active');
+    /* v291: призрак уже схлопнут (класс dragging), меряем его новую
+     * высоту. Центр строки остаётся под пальцем: сдвигаем призрак вниз
+     * на (h - ch) / 2 и на столько же прокручиваем страницу вверх —
+     * дыра (её верх) совпадает с призраком. У самого верха прокрутки
+     * может не хватить — сдвигаем на сколько дали, без расхождения. */
+    var ch = h;
+    try { ch = div.getBoundingClientRect().height || h; } catch (x) { ch = h; }
+    if (!(ch > 0) || ch > h) ch = h;
+    var ghostShift = (h - ch) / 2;
+    if (ghostShift < 0) ghostShift = 0;
+    var applied = 0;
+    if (ghostShift > 0) {
+      try {
+        var sc0 = pinGet();
+        pinSet(sc0 - ghostShift);
+        var sc1 = pinGet();
+        applied = sc0 - sc1;
+        if (applied < 0) applied = 0;
+        if (applied > ghostShift) applied = ghostShift;
+        if (pinY != null) pinY = pinGet();
+      } catch (x) { applied = 0; }
+    }
+    scrollShift = applied;
+    grabDy -= applied;
+    div.style.top = (e.clientY - grabDy) + 'px';
+    holeShift = ch + LINES_GAP;
     /* Дыра сразу на месте строки: захват не схлопывает список.
      * Мгновенно, в том же кадре изъятия строки — иначе строки ниже
      * прыгают вверх и возвращаются анимацией дыры. */
@@ -825,6 +870,7 @@ function wireLineDrag(div, grip, inp) {
     catch (x) { grabDy = null; }
     lastDx = 0;
     lastScrollTs = 0;
+    scrollShift = 0;
     mode = null;
     kids = [];
     try { grip.setPointerCapture(pid); } catch (x) {}
@@ -905,6 +951,7 @@ function wireLineDrag(div, grip, inp) {
     /* Таймер краевой прокрутки гасим всегда — иначе страница уедет сама
      * после отпускания пальца. */
     stopEdge();
+    restoreDragScroll();
     dragActive = false;
     document.removeEventListener('pointerup', finish);
     document.removeEventListener('pointercancel', finish);
