@@ -26,7 +26,7 @@ function el(id) { return document.getElementById(id); }
 
 /* Тактильная отдача (Vibration API): пересечение промежуточной строки
  * и посадка на место. На iOS navigator.vibrate нет — молча ничего. */
-var HAPTIC_CROSS_MS = 10;
+var HAPTIC_CROSS_MS = 24;
 var HAPTIC_LAND_MS = 24;
 function haptic(ms) {
   try {
@@ -561,7 +561,7 @@ function wireLineDrag(div, grip, inp) {
   /* Пересчёт дыры по координате пальца: живой верх коробки + замороженные
    * оффсеты. Вынесено отдельно, чтобы тик автопрокрутки двигал дыру вслед
    * за уезжающей из-под неподвижного пальца страницей. */
-  function updateHole(clientY) {
+  function updateHole(clientY, quiet) {
     var box = boxOf(div);
     if (!box || !order) return false;
     var dt = clientY - grabDy;
@@ -579,7 +579,7 @@ function wireLineDrag(div, grip, inp) {
       if (dt < boxTop + pv.off + pv.h - PEN) { phi--; setHole(phi); advanced = true; }
       else break;
     }
-    if (advanced) haptic(HAPTIC_CROSS_MS);
+    if (advanced && !quiet) haptic(HAPTIC_CROSS_MS);
     return advanced;
   }
   function edgeTick() {
@@ -602,7 +602,7 @@ function wireLineDrag(div, grip, inp) {
       if (pinY != null) pinY = pinGet();
       lastScrollTs = Date.now();
     } catch (x) {}
-    updateHole(lastY);
+    updateHole(lastY, true);
   }
   var mode = null, lastDx = 0, lastScrollTs = 0, phi = 0;
   var keepFocus = false;
