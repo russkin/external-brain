@@ -1134,6 +1134,28 @@ describe('логика вызывается с state.tasks', () => {
     assert.ok(/updateHole\(e\.clientY\);/.test(mBody),
       'движение пальца должно давать вибрацию');
   });
+  it('v290: перетаскиваемая строка схлопывается до одной строки и разворачивается на посадке', () => {
+    assert.ok(html.includes('.tline.dragging .tinput { max-height: calc(1.3em + 16px); }'),
+      'нет схлопывания поля перетаскиваемой строки до одной строки');
+    assert.ok(/\.tinput \{[^}]*overflow-y: hidden;/.test(html),
+      'поле не обрезает текст по высоте');
+    assert.ok(html.includes('.tline.dragging .durchip { display: none; }'),
+      'метка времени перекрывает текст в схлопнутой строке');
+    assert.ok(!/\.tline\.dragging \.tinput \{[^}]*[^-]height:/.test(html),
+      'схлопывание перебивает inline-высоту автозамера через height');
+    var iS = gestSrc.indexOf('function startVertical');
+    var sBody = gestSrc.slice(iS, gestSrc.indexOf("grip.addEventListener('pointerdown'", iS));
+    assert.ok(sBody.includes("div.classList.add('dragging')"),
+      'строка не получает класс dragging при вертикальном перетаскивании');
+    assert.ok(!/style\.(maxHeight|height)/.test(sBody),
+      'высота схлопывается в JS вместо CSS');
+    var iF = gestSrc.indexOf('function finish');
+    var fBody = gestSrc.slice(iF, gestSrc.indexOf("grip.addEventListener('pointerup', finish)", iF));
+    var iIns = fBody.indexOf('box.insertBefore(div, anchor)');
+    var iRm = fBody.lastIndexOf("div.classList.remove('dragging')");
+    assert.ok(iIns !== -1 && iRm > iIns,
+      'класс dragging должен сниматься после возврата строки в поток — высота восстанавливается');
+  });
   it('v287: выбор пункта в меню ⚙ закрывает меню', () => {
     assert.ok(settingsSrc.includes('function closeGearMenu'),
       'нет общей функции закрытия меню');
@@ -1661,9 +1683,9 @@ describe('v247: целостность данных (FR-105)', () => {
     assert.ok(swSrc.includes("'./src/integrity.js'"), 'нет в ASSETS sw.js');
     assert.ok(pagesYml.includes('src/integrity.js'), 'нет копирования в pages.yml');
   });
-  it('APP_VERSION и CACHE — v289 вместе', () => {
-    assert.ok(/APP_VERSION\s*=\s*'v289'/.test(appSrc), 'APP_VERSION не v289');
-    assert.ok(/CACHE\s*=\s*'extbrain-v289'/.test(swSrc), 'CACHE не extbrain-v289');
+  it('APP_VERSION и CACHE — v290 вместе', () => {
+    assert.ok(/APP_VERSION\s*=\s*'v290'/.test(appSrc), 'APP_VERSION не v290');
+    assert.ok(/CACHE\s*=\s*'extbrain-v290'/.test(swSrc), 'CACHE не extbrain-v290');
   });
   it('без новых localStorage-ключей (грабля 53)', () => {
     /* Слово в комментариях — ок; настоящие вызовы — нет. */
